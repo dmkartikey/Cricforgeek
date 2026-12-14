@@ -52,8 +52,8 @@ export default function Teams() {
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loader text="Loading teams" />;
   const hasAfg = (data ?? []).some((t) => t[2] === s.gender && strip(t[1]) === 'Afghanistan');
-  // Cricsheet has no Afghanistan matches, so the side is not in the index. Still list it with the full members.
-  const wantAfg = !hasAfg && (!q || 'afghanistan'.includes(q.toLowerCase()));
+  // Men's view only. Cricsheet withholds Afghanistan's matches, so the side is not in the index.
+  const wantAfg = s.gender === 'male' && !hasAfg && (!q || 'afghanistan'.includes(q.toLowerCase()));
   const fmtLabel = FAM_LABEL[s.fmt];
   const domCount = leagues.reduce((a, g) => a + g.teams.length, 0);
   const showIntl = show !== 'dom' && (full.length + assoc.length > 0 || wantAfg);
@@ -96,7 +96,7 @@ export default function Teams() {
           <h1>Teams</h1>
           <p className="lede">{n0(rows.length)} teams with at least {min} {fmtLabel} matches: national sides first, then every domestic and franchise team grouped by its league.
             Win % counts every match played, including draws and no results.
-            {wantAfg ? ' Afghanistan is a full member, but Cricsheet publishes no Afghanistan matches, so that side is listed without a record.' : ''}</p>
+            {wantAfg ? ' Afghanistan is a full member, but Cricsheet withholds their matches, so this side is listed without a record and every opponent is missing those games.' : ''}</p>
         </div>
       </section>
       <ViewBar />
