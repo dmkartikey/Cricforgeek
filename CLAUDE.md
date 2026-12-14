@@ -7,22 +7,19 @@ When you change behaviour, add a short line to the decisions log at the bottom: 
 ## Build, run, test
 
 ```bash
+# Run each line from the repo root. The parentheses keep every `cd` inside its own line.
 # Pipeline tests. No Cricsheet download. pytest is not in requirements.txt, so install it beside them.
-cd pipeline
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt pytest
-pytest
-cd ..
+(cd pipeline && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt pytest && python -m pytest)
 # A tiny non-zip fails. CRICSHEET_MIN_BYTES lowers the 100 MB floor for a real but small zip.
 bash pipeline/scripts/validate_cricsheet_zip.sh all_json.zip
 
 # Site. Node 22. `npm test` is the milestone check; `npm run build` typechecks, builds and prerenders.
-cd web && npm ci && npm run dev     # http://localhost:5173
-cd web && npm test
-cd web && npm run build             # prerender skips itself when dist/data has no meta.json
+(cd web && npm ci && npm run dev)   # http://localhost:5173
+(cd web && npm test)
+(cd web && npm run build)           # prerender skips itself when dist/data has no meta.json
 
 # Live Worker. Needs Node 22.19 or newer: the tests run under node --experimental-strip-types.
-cd worker && npm ci && npm run typecheck && npm test
+(cd worker && npm ci && npm run typecheck && npm test)
 ```
 
 A full data build needs the Cricsheet archive and about 8 GB of RAM. It takes a few minutes. Generated JSON is not committed, so a local `web/public/data` only exists after this:

@@ -5,6 +5,7 @@ work/
 *.zip
 people.csv
 # tooling
+.venv/
 node_modules/
 __pycache__/
 *.pyc
