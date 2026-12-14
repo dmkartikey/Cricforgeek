@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { divColor, inkOn, seqColor, seqGradient, useTip } from './charts';
 import { DCAT, PHASES } from '../lib/labels';
-import { Mini } from './ui';
+import { Mini, Region } from './ui';
 
 type Prior = { label: string; confidence: number; length: number[]; line: number[] };
 export type ZoneCfg = { lengths: string[]; lines: string[]; categories: Record<string, Prior>; outcomes: Record<string, Prior>; vector: string[] };
@@ -214,7 +214,7 @@ export function PitchMap({ role, zc, base, cfg, fam, hand, btype, compact }: {
             ))}
           </div>
           {(mode === 'danger' || mode === 'share') ? (
-            <div className="tbl-wrap">
+            <Region scroll>
               <table className="tbl">
                 <thead><tr><th scope="col">{bat ? 'How out' : 'How taken'}</th><th scope="col">{bat ? 'Outs' : 'Wkts'}</th><th scope="col">Expected</th><th scope="col">vs expected</th></tr></thead>
                 <tbody>
@@ -225,7 +225,7 @@ export function PitchMap({ role, zc, base, cfg, fam, hand, btype, compact }: {
                   })}
                 </tbody>
               </table>
-            </div>
+            </Region>
           ) : (
             <div className="tiles">
               <div className="tile"><span className="v">{(100 * g.outcomes.runs / g.balls).toFixed(1)}</span><span className="l">{bat ? 'Strike rate' : 'Runs / 100 balls'}</span><span className="h">avg {g.baseOut.sr.toFixed(1)}</span></div>

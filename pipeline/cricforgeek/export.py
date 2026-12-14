@@ -925,11 +925,21 @@ def _export_explorer(con, w):
                         "last": last, "names": {k: v for k, v in pnames.items() if k in ids}})
 
 
+# A World XI, Asia XI or "ICC …" side is not a country. Afghanistan is not in Cricsheet at all, so an
+# Afghan player's only "international" side here is often ICC World XI. Skip those when picking the
+# team shown in search, and fall back to a real side they actually played for.
+_NOT_COMPOSITE = "not (a.team ilike '% XI' or a.team ilike 'ICC %' or a.team ilike 'Rest of the World%')"
+SEARCH_TEAM_SQL = f"""coalesce(
+             mode(a.team) filter (where m.team_type = 'international' and {_NOT_COMPOSITE}),
+             mode(a.team) filter (where {_NOT_COMPOSITE}),
+             mode(a.team))"""
+
+
 def _export_search(con, w, comps):
-    players = con.execute("""
+    players = con.execute(f"""
       select a.player, p.name, p.unique_name, any_value(m.gender),
              -- the national side when they have one, so a county pro still reads as England or India
-             coalesce(mode(a.team) filter (where m.team_type = 'international'), mode(a.team)), min(m.year), max(m.year), count(*) n,
+             {SEARCH_TEAM_SQL}, min(m.year), max(m.year), count(*) n,
              string_agg(distinct m.fmt, ',')
       from appearances a join matches m using (match_id) join P p on p.player = a.player
       group by a.player, p.name, p.unique_name order by n desc""").fetchall()

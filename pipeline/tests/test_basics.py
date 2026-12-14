@@ -6,7 +6,7 @@ import zipfile
 import duckdb
 
 from cricforgeek.competitions import classify, family
-from cricforgeek.export import _best, zone_profile
+from cricforgeek.export import SEARCH_TEAM_SQL, _best, zone_profile
 from cricforgeek.ingest import ingest
 from cricforgeek.prep import zones_config
 
@@ -55,6 +55,29 @@ def _match(mid, winner="A"):
                      "players": {"A": ["a1", "a2"], "B": ["b1"]},
                      "registry": {"people": {"a1": "id_a1", "a2": "id_a2", "b1": "id_b1"}}},
             "innings": [{"team": "A", "overs": [{"over": 0, "deliveries": deliveries}]}]}
+
+
+def test_search_team_skips_composite_sides():
+    """Afghanistan is not in Cricsheet, so World XI must not become a player's team in search."""
+    con = duckdb.connect()
+    con.execute("create table appearances (match_id varchar, player varchar, team varchar)")
+    con.execute("create table matches (match_id varchar, team_type varchar)")
+    def add(mid, player, team, kind):
+        con.execute("insert into matches values (?, ?)", [mid, kind])
+        con.execute("insert into appearances values (?, ?, ?)", [mid, player, team])
+    for i in range(3):
+        add(f"w{i}", "afghan", "ICC World XI", "international")
+    add("g1", "afghan", "Gujarat Titans", "club")
+    for i in range(4):
+        add(f"e{i}", "english", "England", "international")
+    add("w9", "english", "World XI", "international")
+    add("a1", "onlyxi", "Asia XI", "international")
+    rows = dict(con.execute(
+        f"select a.player, {SEARCH_TEAM_SQL} from appearances a join matches m using (match_id) group by a.player"
+    ).fetchall())
+    assert rows["afghan"] == "Gujarat Titans"
+    assert rows["english"] == "England"
+    assert rows["onlyxi"] == "Asia XI"  # nothing else on record, so the composite side remains
 
 
 def test_ingest_counts(tmp_path):

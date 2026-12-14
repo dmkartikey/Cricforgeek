@@ -34,13 +34,13 @@ function pane(p, d, kind) {
 function cardHtml(p) {
   const r = rating(p), [tn, tg] = TIER(r);
   const main = p.role === 'bowl' ? p.bowl : p.bat;
-  const disc = p.role === 'all' ? `<div class="disc"><span>BAT ${Math.round(p.bat.rating ?? avgP(p.bat.meters))}</span><span>BOWL ${Math.round(p.bowl.rating ?? avgP(p.bowl.meters))}</span></div>` : '';
+  const disc = p.role === 'all' ? `<div class="disc" aria-hidden="true"><span>BAT ${Math.round(p.bat.rating ?? avgP(p.bat.meters))}</span><span>BOWL ${Math.round(p.bowl.rating ?? avgP(p.bowl.meters))}</span></div>` : '';
   return `<div class="face front"><span class="beam l"></span><span class="beam r"></span><span class="ring"></span>
-      <span class="tier" style="background:${tg}">${tn} · ${esc(p.fmt)}</span>${p.partial ? `<span class="pc-partial" title="Ball-by-ball records don't cover this player's whole career, so totals are short of the official record">${esc(p.partial)}</span>` : ''}<span class="ovr">${r}<small>RATING</small></span>${disc}
-      <div class="photo">${p.photo ? `<img src="${p.photo}" alt="">` : `<span class="pc-init" style="--tc:${esc(p.colour)}">${esc(p.initials)}</span>`}</div>
-      <div class="pc-band"><h3>${esc(p.name)}</h3><div class="pc-chips"><span>${esc(p.team)}</span><span class="alt">${esc(p.roleText)}</span></div>
-        <div class="trio">${p.trio.map(([l, v]) => `<div><small>${esc(l)}</small><b>${esc(v)}</b></div>`).join('')}</div></div></div>
-    <div class="face back"><span class="beam l"></span><span class="beam r"></span>
+      <span class="tier" aria-hidden="true" style="background:${tg}">${tn} · ${esc(p.fmt)}</span>${p.partial ? `<span class="pc-partial" aria-hidden="true" title="Ball-by-ball records don't cover this player's whole career, so totals are short of the official record">${esc(p.partial)}</span>` : ''}<span class="ovr" aria-hidden="true">${r}<small>RATING</small></span>${disc}
+      <div class="photo" aria-hidden="true">${p.photo ? `<img src="${p.photo}" alt="">` : `<span class="pc-init" style="--tc:${esc(p.colour)}">${esc(p.initials)}</span>`}</div>
+      <div class="pc-band"><h3>${esc(p.name)}</h3><div class="pc-chips" aria-hidden="true"><span>${esc(p.team)}</span><span class="alt">${esc(p.roleText)}</span></div>
+        <div class="trio" aria-hidden="true">${p.trio.map(([l, v]) => `<div><small>${esc(l)}</small><b>${esc(v)}</b></div>`).join('')}</div></div></div>
+    <div class="face back" aria-hidden="true"><span class="beam l"></span><span class="beam r"></span>
       <div class="inner">
         <div class="hd"><div><h4>${esc(p.full)}</h4><p>${esc(p.fmt)} · ${esc(p.roleText)} · ${esc(p.span)}</p></div>
           <div class="gauge" style="--g:${r}"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="3"/><circle class="v" cx="18" cy="18" r="15.9" fill="none" stroke="url(#gg-${p.key})" stroke-width="3" stroke-linecap="round" pathLength="100"/><defs><linearGradient id="gg-${p.key}"><stop offset="0" stop-color="#8FE0B0"/><stop offset="1" stop-color="#E2B64A"/></linearGradient></defs></svg><b>${r}</b><small>${tn.toUpperCase()}</small></div></div>
@@ -190,8 +190,21 @@ function revealFor(p) {
   // all-rounders use one of the two approved reveals, by their stronger discipline (never the rejected mockup options)
   return (p.bat?.rating ?? 0) >= (p.bowl?.rating ?? 0) ? 'six' : 'bowled';
 }
+/** Same order as the text painted on the front, so the accessible name starts with what axe sees. */
+function cardName(p) {
+  const r = rating(p), [tn] = TIER(r);
+  const bits = [`${tn} · ${p.fmt}`];
+  if (p.partial) bits.push(String(p.partial));
+  bits.push(String(r), 'RATING');
+  if (p.role === 'all') bits.push(`BAT ${Math.round(p.bat.rating ?? avgP(p.bat.meters))}`, `BOWL ${Math.round(p.bowl.rating ?? avgP(p.bowl.meters))}`);
+  if (!p.photo && p.initials) bits.push(p.initials);
+  bits.push(p.name, p.team, p.roleText);
+  for (const [l, v] of p.trio ?? []) bits.push(String(l), String(v));
+  return `${bits.filter((x) => String(x).trim()).join(' ')}. Press to turn the card over`;
+}
 export function mountCard(stage, p, startBack = false) {
-  stage.innerHTML = `<div class="fx"></div><div class="pc-card${startBack ? ' on-back' : ''}" tabindex="0" role="button" aria-label="${esc(p.name)} card. Press to turn over">${cardHtml(p)}</div>`;
+  const name = esc(cardName(p));
+  stage.innerHTML = `<div class="fx"></div><div class="pc-card${startBack ? ' on-back' : ''}" tabindex="0" role="button" aria-label="${name}"><span class="sr">${name}</span>${cardHtml(p)}</div>`;
   const card = stage.querySelector('.pc-card'), front = card.querySelector('.front');
   if (startBack) card.style.transform = 'rotateY(180deg)';
   card.querySelectorAll('.pc-tabs button').forEach((b) => b.addEventListener('click', (e) => {

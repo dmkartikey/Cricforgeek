@@ -9,7 +9,7 @@ import {
 import {
   ago, baseTeam, contextFx, LIVE_DEMO, P, quickWin, TEST_CAP, ballsOf, Card, dataKey, LiveDoc, LiveMatch, LimState, MdState, modelPath, playerFactors, PlayerFx, Snap, stateOf, useLive,
 } from '../lib/live';
-import { ErrorBox, Legend, Loader, Panel, SectionHead } from '../components/ui';
+import { ErrorBox, Legend, Loader, Panel, Region, SectionHead } from '../components/ui';
 import { LineChart } from '../components/charts';
 import { Board, SbCell } from '../components/Scoreboard';
 
@@ -43,13 +43,13 @@ function OverUnder({ title, sub, vals, unit = 1, note }: { title: string; sub?: 
   if (!ls.length) return null;
   return (
     <Panel flush title={title} sub={sub}>
-      <div className="tbl-wrap">
+      <Region scroll>
         <table className="tbl">
           <thead><tr><th scope="col">Line</th><th scope="col">Over</th><th scope="col">Fair odds</th><th scope="col">Under</th><th scope="col">Fair odds</th></tr></thead>
           <tbody>{ls.map((l) => { const p = mean(vals.map((v) => (v > l ? 1 : 0))); return (
             <tr key={l}><td>{l}</td><td><b>{pct(p)}</b></td><td>{odds(p)}</td><td><b>{pct(1 - p)}</b></td><td>{odds(1 - p)}</td></tr>); })}</tbody>
         </table>
-      </div>
+      </Region>
       <div className="panel-foot">Median {n0(quantile(vals, 0.5))} · 80% between {n0(quantile(vals, 0.1))} and {n0(quantile(vals, 0.9))}{note ? <> · {note}</> : null}</div>
     </Panel>
   );
@@ -348,7 +348,7 @@ function LimitedView({ m, st, d, hist, card, fx, dism, sched, setSched }: {
 
       <SectionHead title="Match winner" sub="Model chances and fair odds (no margin), next to the market's view with the bookmaker margin removed." />
       <Panel flush>
-        <div className="tbl-wrap">
+        <Region name="Match winner" scroll>
           <table className="tbl">
             <thead><tr><th scope="col">Outcome</th><th scope="col">Model</th><th scope="col">Fair odds</th><th scope="col">Market</th><th scope="col">Market odds</th><th scope="col">Model − market</th><th scope="col">Before the start</th></tr></thead>
             <tbody>{rows.map((r) => {
@@ -361,7 +361,7 @@ function LimitedView({ m, st, d, hist, card, fx, dism, sched, setSched }: {
               );
             })}</tbody>
           </table>
-        </div>
+        </Region>
         <div className="panel-foot">{mkt ? `Market: average of ${mkt.books} bookmakers, ${(mkt.margin * 100).toFixed(1)}% margin removed, as of ${ago(mkt.fetchedAt)}. Market odds update a few times a day on the free plan, so they lag live play.` : 'No market odds for this match yet.'} Simulated {n0(N)} times; ± {Math.max(1, Math.round(196 * Math.sqrt((win * (1 - win)) / N)))} pts from simulation alone.</div>
       </Panel>
 
@@ -369,7 +369,7 @@ function LimitedView({ m, st, d, hist, card, fx, dism, sched, setSched }: {
       <div className="grid g2">
         <OverUnder title={`${st.batting}: innings total`} vals={sim.final} unit={m.fmt === 'T20' ? 5 : 10} note={st.target != null ? `the chase stops at ${st.target}` : undefined} />
         <Panel flush title="Session runs" sub="Score at the end of each session over. Lines sit at the middle of the range.">
-          <div className="tbl-wrap">
+          <Region scroll>
             <table className="tbl">
               <thead><tr><th scope="col">Session</th><th scope="col">Median</th><th scope="col">80% range</th><th scope="col">Line</th><th scope="col">Over</th><th scope="col">Under</th></tr></thead>
               <tbody>
@@ -381,7 +381,7 @@ function LimitedView({ m, st, d, hist, card, fx, dism, sched, setSched }: {
                 })}
               </tbody>
             </table>
-          </div>
+          </Region>
           <div className="panel-foot">If the innings ends before a session over, its total counts for that session.</div>
         </Panel>
       </div>
@@ -428,13 +428,13 @@ function LimitedView({ m, st, d, hist, card, fx, dism, sched, setSched }: {
           </div>
           {bowlTable.length > 0 && (
             <Panel flush title="Bowlers" sub="Expected figures for the overs each bowler has left, who takes the next wicket, and who ends with the most wickets.">
-              <div className="tbl-wrap">
+              <Region>
                 <table className="tbl">
                   <thead><tr><th scope="col">Bowler</th><th scope="col">Figures</th><th scope="col">Overs left</th><th scope="col">More wickets (exp.)</th><th scope="col">Takes the next wicket</th><th scope="col">Most wickets</th></tr></thead>
                   <tbody>{bowlTable.map((b) => <tr key={b.name}><td>{b.id ? <Link className="link" to={`/player/${b.id}`}>{b.name}</Link> : b.name}</td><td>{b.w}/{b.r} ({b.o})</td><td>{Math.floor(b.left / 6)}</td>
                     <td>{d2(b.more)}</td><td>{pct(b.next)}</td><td>{pct(topBowl?.find((x) => x.name === b.name)?.p ?? 0)}</td></tr>)}</tbody>
                 </table>
-              </div>
+              </Region>
               <div className="panel-foot">A bowler not yet used counts as "another bowler": {pct(mean(sim.nwb.map((x, i) => (x == null && Number.isFinite(sim.r2w[i]) ? 1 : 0))))} chance they take the next wicket.</div>
             </Panel>
           )}
@@ -532,13 +532,13 @@ function TestView({ m, st, d, hist, card, fx }: { m: LiveMatch; st: MdState; d: 
         </div>
       </Board>
       <Panel flush title="Match result" sub="Model chances and fair odds next to the market (margin removed).">
-        <div className="tbl-wrap">
+        <Region scroll>
           <table className="tbl">
             <thead><tr><th scope="col">Outcome</th><th scope="col">Model</th><th scope="col">Fair odds</th><th scope="col">Market</th><th scope="col">Model − market</th></tr></thead>
             <tbody>{rows.map(([n, p, q]) => <tr key={n}><td>{n}</td><td><b>{pct1(p)}</b></td><td>{odds(p)}</td><td>{q != null ? `${pct1(q)} (${odds(q)})` : '–'}</td>
               <td className={q != null && Math.abs(p - q) >= 0.05 ? (p > q ? 'pos' : 'neg') : ''}>{q != null ? `${p - q > 0 ? '+' : ''}${((p - q) * 100).toFixed(1)} pts` : '–'}</td></tr>)}</tbody>
           </table>
-        </div>
+        </Region>
         <div className="panel-foot">Overs left assume no time is lost to weather or bad light, which favours a result over a draw. {mkt ? `Market: ${mkt.books} bookmakers, ${ago(mkt.fetchedAt)}.` : 'No market odds yet.'}</div>
       </Panel>
       <div className="grid g2">
@@ -575,12 +575,12 @@ function TrackRecord({ rec }: { rec: any }) {
         <div><span className="l">Brier score</span><span className="v">{d2(rec.summary.brier)}</span><span className="h">0 = perfect · 0.25 = coin flip</span></div>
         <div><span className="l">Predictions made</span><span className="v">{n0(rec.summary.points)}</span><span className="h">one per score check</span></div>
       </div>
-      <div className="tbl-wrap">
+      <Region scroll>
         <table className="tbl">
           <thead><tr><th scope="col">Model said</th><th scope="col">Times</th><th scope="col">Won</th></tr></thead>
           <tbody>{rec.summary.calib.map((c: any) => <tr key={c.bin}><td>{c.bin}</td><td>{n0(c.n)}</td><td>{pct(c.rate)}</td></tr>)}</tbody>
         </table>
-      </div>
+      </Region>
       <div className="panel-foot">A well-calibrated model wins about as often as it says: 70% calls should win about 70% of the time.</div>
     </Panel>
   );

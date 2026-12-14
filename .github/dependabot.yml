@@ -1,14 +1,31 @@
-# Weekly update checks for the site, the data pipeline and the deploy workflow.
+# Weekly update checks for the site, the live worker, the data pipeline and the deploy workflow.
+# Minor and patch updates are opened together. A major stays its own pull request.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    groups:
+      web-minor-and-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: npm
+    directory: /worker
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      worker-minor-and-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: pip
     directory: /pipeline
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    groups:
+      pipeline-minor-and-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      actions-minor-and-patch:
+        update-types: ["minor", "patch"]

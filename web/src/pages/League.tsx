@@ -62,7 +62,7 @@ export default function League() {
           </select>
         </label>
       </section>
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" aria-label="League sections">
         {(['overview', 'records', 'matches'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
       </div>
       {tab === 'overview' && (
