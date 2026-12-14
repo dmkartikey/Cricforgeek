@@ -5,12 +5,12 @@ on:
     # GitHub starts a scheduled run when a runner is free, often hours after this minute,
     # and sometimes skips the day (2 Dec 2026 had no run; starts have landed anywhere from
     # 06:01 to 23:43 IST against the 07:47 IST request). The second cron is the backup.
-    # The gate skips the second cron only when a fresh archive was already published today (UTC).
-    # A success that used the cached zip leaves the nightly-failure issue open, and the
-    # afternoon run builds again. A Worker cron could also call workflow_dispatch if both
+    # The gate skips the second cron only when a fresh archive and player registry were
+    # already published today (UTC). A success that used a cached zip or people.csv leaves
+    # the nightly-failure issue open, and the afternoon run builds again. A Worker cron could also call workflow_dispatch if both
     # of these are missed. That needs a GitHub token in the Worker, which is not added here.
     - cron: "17 2 * * *"    # 02:17 UTC (07:47 IST)
-    - cron: "17 14 * * *"   # 14:17 UTC (19:47 IST). Skipped only after a fresh publish today.
+    - cron: "17 14 * * *"   # 14:17 UTC (19:47 IST). Skipped only after a fresh zip and registry today.
   push:
     branches: [main]
   workflow_dispatch:
@@ -24,8 +24,9 @@ concurrency:
 
 jobs:
   # A push or a manual run always builds. A scheduled run skips only when today's success
-  # published a fresh archive. Any error reading GitHub (and an open nightly-failure issue,
-  # or a success that used the cached zip) builds anyway.
+  # published a fresh archive and a fresh player registry. Any error reading GitHub (and an
+  # open nightly-failure issue, or a success that fell back to a cached zip or people.csv)
+  # builds anyway.
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -96,7 +97,7 @@ jobs:
                   raise SystemExit
               used = any(step.get("name") == "Note a stale Cricsheet download" and step.get("conclusion") == "success"
                          for job in jobs for step in (job.get("steps") or []))
-              print("cache" if used else "fresh")
+              print("cache" if used else "fresh")  # the step runs when either file came from cache
               raise SystemExit
           print("none")
           PY
@@ -107,7 +108,7 @@ jobs:
                     reason="A fresh archive was already published on ${today} UTC. This scheduled run will not build again."
                     ;;
                   cache)
-                    reason="Today's success used the cached Cricsheet zip. Building again."
+                    reason="Today's success used a cached Cricsheet file. Building again."
                     ;;
                   *)
                     reason="No fresh publish yet today (${decision}). Building."
@@ -123,7 +124,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.proceed == 'true'
     outputs:
-      zip_source: ${{ steps.cricsheet.outputs.source }}
+      source: ${{ steps.cricsheet.outputs.source }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -147,8 +148,8 @@ jobs:
         working-directory: pipeline
         run: python -m pytest -q tests
 
-      # A miss is normal the first time: there is no cached zip yet, and the fresh download carries on.
-      - name: Restore the last good Cricsheet zip
+      # A miss is normal the first time: there is no cached zip or people.csv yet, and the fresh download carries on.
+      - name: Restore the last good Cricsheet files
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -188,19 +189,65 @@ jobs:
           done
           if [ "$fresh" -eq 1 ]; then
             cp -f all_json.zip cricsheet-good/all_json.zip
-            echo "source=fresh" >> "$GITHUB_OUTPUT"
+            zip_from=fresh
           elif [ -f cricsheet-good/all_json.zip ] && CRICSHEET_MIN_BYTES="$floor" bash pipeline/scripts/validate_cricsheet_zip.sh cricsheet-good/all_json.zip; then
             cp -f cricsheet-good/all_json.zip all_json.zip
-            echo "source=cache" >> "$GITHUB_OUTPUT"
+            zip_from=cache
             echo "::warning::Using the last Cricsheet zip that passed validation. Not publishing a broken download."
           else
             echo "source=none" >> "$GITHUB_OUTPUT"
+            echo "updated=false" >> "$GITHUB_OUTPUT"
             echo "::error::Cricsheet did not return a valid zip and there is no cached copy. Leaving the last published site in place."
             exit 1
           fi
-          curl -fsSL --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 900 \
-            -o people.csv https://cricsheet.org/register/people.csv
-          head -n 1 people.csv | grep -q identifier
+          # 10,000 data rows, or half the cached registry when that is smaller.
+          people_from=none
+          pfloor=10000
+          if [ -f cricsheet-good/people.csv ]; then
+            pcached=$(awk 'NR>1 && $0 !~ /^[[:space:]]*$/ { n++ } END { print n+0 }' cricsheet-good/people.csv)
+            phalf=$((pcached / 2))
+            if [ "$phalf" -gt 0 ] && [ "$phalf" -lt "$pfloor" ]; then pfloor=$phalf; fi
+          fi
+          echo "people.csv row floor: ${pfloor}"
+          curl_people() {
+            curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 900 \
+              -o people.csv https://cricsheet.org/register/people.csv
+          }
+          for attempt in 1 2 3; do
+            rm -f people.csv
+            echo "people.csv download attempt ${attempt}"
+            if curl_people && PEOPLE_MIN_ROWS="$pfloor" bash pipeline/scripts/validate_people_csv.sh people.csv; then
+              people_from=fresh
+              break
+            fi
+            echo "::warning::people.csv failed validation (attempt ${attempt})."
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          if [ "$people_from" = "fresh" ]; then
+            cp -f people.csv cricsheet-good/people.csv
+          elif [ -f cricsheet-good/people.csv ] && PEOPLE_MIN_ROWS="$pfloor" bash pipeline/scripts/validate_people_csv.sh cricsheet-good/people.csv; then
+            cp -f cricsheet-good/people.csv people.csv
+            people_from=cache
+            echo "::warning::Using the last people.csv that passed validation. Not publishing a broken download."
+          else
+            echo "source=none" >> "$GITHUB_OUTPUT"
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Cricsheet did not return a valid player registry and there is no cached copy. Leaving the last published site in place."
+            exit 1
+          fi
+          # A fallback for either file is a stale run. The gate looks for the deploy step that records it.
+          if [ "$zip_from" = "fresh" ] && [ "$people_from" = "fresh" ]; then
+            echo "source=fresh" >> "$GITHUB_OUTPUT"
+          else
+            echo "source=cache" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$zip_from" = "fresh" ] || [ "$people_from" = "fresh" ]; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+          fi
           ls -la all_json.zip people.csv
 
       - name: Build stats
@@ -232,16 +279,16 @@ jobs:
           grep "^  " sanity.log | head -n 12 | cut -c1-400 | sed 's/^ */::notice::example /' || true
           python -c "import json,sys; a=json.load(open('web/public/data/audit.json')); sys.exit(0 if a['ok'] else 1)" || echo "::warning::data audit found mismatches: $(tail -n +2 audit.log | head -n 5 | tr '\n' ' ')"
 
-      # Only an archive the pipeline and the audit step got through is worth keeping.
-      # The key is the zip's contents, so an unchanged archive does not write another cache entry.
+      # Only a zip and registry the pipeline and the audit step got through are worth keeping.
+      # The key covers both files, so a new registry is stored with the zip it was built against.
       # Saving a key that already exists fails; that is the "already cached" case, and it must not fail the job.
-      - name: Save the last good Cricsheet zip
-        if: success() && steps.cricsheet.outputs.source == 'fresh'
+      - name: Save the last good Cricsheet files
+        if: success() && steps.cricsheet.outputs.updated == 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: cricsheet-good
-          key: cricsheet-good-${{ hashFiles('cricsheet-good/all_json.zip') }}
+          key: cricsheet-good-${{ hashFiles('cricsheet-good/all_json.zip', 'cricsheet-good/people.csv') }}
 
       # Player-card photos: free-licence Wikimedia images for top-team players, cut out once and cached between runs.
       - name: Restore photo cache
@@ -317,10 +364,10 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
 
-      # Close only after Pages has the fresh archive. A cached-zip deploy leaves the issue open
-      # so the afternoon cron tries the download again. The step name is what the gate looks for.
+      # Close only after Pages has a fresh archive and a fresh registry. A fallback for either
+      # file leaves the issue open so the afternoon cron tries again. The step name is what the gate looks for.
       - name: Note a stale Cricsheet download
-        if: success() && needs.build.outputs.zip_source == 'cache'
+        if: success() && needs.build.outputs.source == 'cache'
         continue-on-error: true
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
@@ -328,11 +375,11 @@ jobs:
             const { nightlyIssue } = require('./.github/nightly-issue.cjs');
             await nightlyIssue({
               github, context, action: 'open',
-              detail: 'The Cricsheet download failed validation (unzip -tq and the size floor) after 3 attempts. This run published from the last archive that passed, so a broken download was not deployed. The numbers stay on that older archive until a later run downloads a valid one and deploys it.',
+              detail: 'The Cricsheet download failed validation after 3 attempts (the match archive, the player registry, or both). This run published from the last copy that passed, so a broken download was not deployed. The numbers stay on that older copy until a later run downloads valid files and deploys them.',
             });
 
       - name: Clear the nightly failure note
-        if: success() && needs.build.outputs.zip_source == 'fresh'
+        if: success() && needs.build.outputs.source == 'fresh'
         continue-on-error: true
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
