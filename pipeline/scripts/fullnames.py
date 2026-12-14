@@ -2,10 +2,14 @@
 
 Cricsheet's register only has short names ("V Kohli"). Wikidata links each ESPNcricinfo player id (P2697) to the
 player's full name and common aliases ("Virat Kohli"). This adds them to search.json as a 10th field per player:
-"Virat Kohli|<alias>|...". Names are cached, so a Wikidata outage keeps the last good set.
+"Virat Kohli|<alias>|...". The name to print is first; nicknames stay afterwards so they still match a search.
+Names are cached, so a Wikidata outage keeps the last good set.
 Usage: python fullnames.py <people.csv> <out data dir> <cache dir>
 """
 import csv, json, os, sys, time, urllib.parse, urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from cricforgeek.fullnames import display_name, remember_names, search_aliases
 
 people_csv, out, cache = sys.argv[1:4]
 os.makedirs(cache, exist_ok=True)
@@ -46,40 +50,40 @@ for i in range(0, len(want), 300):
         if not pid:
             continue
         lst = fresh.setdefault(pid, [])
-        for k in ("label", "alt"):  # the label comes first in each row, so it leads the list
-            v = bnd.get(k, {}).get("value", "").strip()
-            if v and v not in lst and len(v) <= 60 and not v.startswith("Q"):
-                lst.append(v)
+        remember_names(lst, bnd.get("label", {}).get("value", ""), bnd.get("alt", {}).get("value", ""))
     time.sleep(0.5)
-names.update({k: v[:6] for k, v in fresh.items()})
-json.dump(names, open(cache_file, "w"))
+names.update(fresh)  # the full list: trimming to six before picking a display name used to drop "Mahendra Singh Dhoni"
 print(f"wikidata: {len(fresh)} players with names tonight ({failed} batches failed); {len(names)} with names in all")
+# Keep tonight's fetch even if writing search.json fails. Six names, label first; the ordered set replaces this below.
+json.dump({k: [x for x in v if x][:6] for k, v in names.items()}, open(cache_file, "w"))
 
 path = f"{out}/search.json"
 idx = json.load(open(path))
 n = 0
+disp = {}
+used = set()
 for p in idx["players"]:
-    extra = [x for x in names.get(p[0], []) if x.lower() not in (p[1].lower(), str(p[2]).lower())]
+    raw = names.get(p[0], [])
+    # Chosen from the full alias list, not the first six SPARQL rows: a nickname used to sort ahead of the real name.
+    shown = display_name(p[1], raw)
+    if shown:
+        disp[p[0]] = shown
+    field = search_aliases(p[1], raw)
     while len(p) < 9:
         p.append(None)
-    p[9:] = ["|".join(extra)]
-    n += bool(extra)
+    p[9:] = [field]
+    n += bool(field)
+    if field:
+        names[p[0]] = field.split("|")
+    used.add(p[0])
+for pid, lst in list(names.items()):
+    if pid not in used:
+        names[pid] = [x for x in lst if x][:6]
+json.dump(names, open(cache_file, "w"))
 json.dump(idx, open(path, "w"), separators=(",", ":"), ensure_ascii=False)
 print(f"full names added for {n} of {len(idx['players'])} players")
 
-# Display names for the site ("Virat Kohli" for "V Kohli"): the Wikidata name, kept only when it is clearly the same
-# person's everyday name: same surname as the register, no brackets, and not a very long formal name.
-disp = {}
-for p in idx["players"]:
-    reg = p[1]
-    for cand in names.get(p[0], []):  # the Wikidata label first, then its aliases: the first that passes is used
-        c = cand.strip()
-        if "(" in c or len(c) > 26 or c.lower() == reg.lower() or " " not in c:
-            continue
-        if c.split()[-1].lower() != reg.split()[-1].lower():
-            continue  # surname differs: likely a formal or different name, keep the register name
-        disp[p[0]] = c
-        break
+# Everyday names for profile pages, titles and prerender ("Virat Kohli" for "V Kohli"). Same choice as search.
 json.dump(disp, open(f"{out}/names.json", "w"), separators=(",", ":"), ensure_ascii=False)
 # 16 small pieces by the first character of the id, so a page fetches only the names it shows (about 5 KB each)
 os.makedirs(f"{out}/names", exist_ok=True)

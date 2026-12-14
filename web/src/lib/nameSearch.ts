@@ -68,5 +68,26 @@ export function searchPlayers(rows: PlayerRow[], query: string, limit = 10, keep
   return exact.length ? exact : run(true);
 }
 
-/** The full name to show next to the scorecard name, when it adds something. */
-export const fullName = (p: PlayerRow) => (p[9] ? p[9].split('|')[0] : p[2] !== p[1] ? p[2] : '');
+// Same rules as display_name in pipeline/cricforgeek/fullnames.py. The first alias is often a nickname
+// ("Thala", "Old Child") because the common name duplicated the scorecard and was dropped. Nicknames stay
+// in the row for matching; this only decides what to print.
+const surname = (s: string) => norm(s).split(' ').filter(Boolean).pop() ?? '';
+const initialsScorecard = (register: string) => {
+  const parts = register.split(' ');
+  return parts.length < 2 || /^[A-Z]{1,4}$/.test(parts[0].replace(/\./g, ''));
+};
+// a multi-word name, not a parenthetical note, and not a copy of the scorecard
+const plain = (alias: string, register: string) => !!alias && !alias.includes('(') && alias.includes(' ') && alias.length <= 40 && norm(alias) !== norm(register);
+
+/** The name to print instead of the scorecard name, when it adds something. Nicknames are not printed. */
+export function fullName(p: PlayerRow): string {
+  const reg = p[1];
+  const names = (p[9] ? p[9].split('|') : []).map((s) => s.trim()).filter(Boolean);
+  if (reg && names.length) {
+    // "V Kohli" -> "Virat Kohli"; a one-word nickname in front ("Thala") does not qualify
+    if (initialsScorecard(reg) && plain(names[0], reg)) return names[0];
+    const fuller = names.find((n) => plain(n, reg) && n.length <= 32 && surname(n) === surname(reg) && n.length > reg.length);
+    if (fuller) return fuller;
+  }
+  return p[2] !== p[1] ? p[2] : '';
+}

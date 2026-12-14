@@ -19,6 +19,9 @@ Usage: python photos.py <people.csv> <work dir with cricforgeek.duckdb> <out dat
 import csv, io, json, os, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 import duckdb
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from cricforgeek.fullnames import photo_query_name
+
 UA = {"User-Agent": "cricforgeek-photos/2.0 (https://cricforgeek.site)"}
 people_csv, work, out, cache = sys.argv[1:5]
 os.makedirs(f"{out}/photos", exist_ok=True); os.makedirs(cache, exist_ok=True)
@@ -252,10 +255,10 @@ def main():
     order = sorted(top, key=lambda k: -top[k])
 
     def full(pid):
-        """The best searchable name: Wikidata's full name, else the register name if it isn't initials."""
-        for nm in full_names.get(pid, []):
-            if " " in nm and not re.match(r"^[A-Z]{1,4} ", nm):
-                return nm
+        """The best searchable name: the everyday name, never a nickname, else the register name if it isn't initials."""
+        shown = photo_query_name(names.get(pid, ""), full_names.get(pid, []))
+        if shown:
+            return shown
         nm = names.get(pid, "")
         return nm if " " in nm and not re.match(r"^[A-Z]{1,4} ", nm) else None
 
