@@ -52,4 +52,13 @@ const longGone = {
 };
 assert.equal(activeInFormat(longGone, 'T20-male', now), false);
 
+// A Test from January 2025 is still inside 24 months in December 2026. The same date in ODIs is not.
+const jan2025 = {
+  comps: [{ comp: 'men-test', fam: 'TEST', g: 'male', bat: { r: 2000 } }, { comp: 'men-odi', fam: 'ODI', g: 'male', bat: { r: 4000 } }],
+  seasons: { 'men-test': [['2025']], 'men-odi': [['2025']] },
+  recent: { bat: [['2025-01-10', 'men-test', 'England', 40], ['2025-01-10', 'men-odi', 'England', 40]] },
+};
+assert.equal(activeInFormat(jan2025, 'TEST-male', now), true, 'Tests stay active for about 24 months');
+assert.equal(activeInFormat(jan2025, 'ODI-male', now), false, 'ODIs use about 12 months');
+
 console.log('milestone checks passed');

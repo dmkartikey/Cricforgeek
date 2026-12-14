@@ -9,7 +9,7 @@ const STEPS: Record<string, { r: number[]; w: number[] }> = {
   T20: { r: [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000], w: [25, 50, 75, 100, 125, 150, 175, 200] },
 };
 
-const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
 
 function seasonYear(season: unknown): number {
   const years = String(season ?? '').match(/\d{4}/g);
@@ -18,8 +18,9 @@ function seasonYear(season: unknown): number {
 
 /** Latest international in this format, as YYYY-MM-DD.
  *  `recent` only keeps the last 25 innings of the format, so a busy league season can push the
- *  international out of that window. The international competitions' seasons cover that gap:
- *  a season with no month is treated as 31 December, about a year of grace after it. */
+ *  international out of that window. The seasons of the international competitions cover that gap.
+ *  A season with no day is dated 31 December of its year. That date is the last day we know about,
+ *  not an extra year added on top of the active window. */
 export function lastIntlDate(p: any, fk: string): string | null {
   const [fam, g] = String(fk).split('-');
   const intl = (p?.comps ?? []).filter((c: any) => c.fam === fam && c.g === g && /^(men|women)-/.test(String(c.comp)));
@@ -38,12 +39,17 @@ export function lastIntlDate(p: any, fk: string): string | null {
   return latest;
 }
 
-/** True when the player has an international in this format within about the last 12 months. */
+/** Tests are played in short series with long gaps, so two years still counts as active. ODIs and T20Is use one year. */
+function activeWindow(fk: string) {
+  return (fk.startsWith('TEST') ? 366 * 2 : 366) * DAY;
+}
+
+/** True when the player has an international in this format within the active window. */
 export function activeInFormat(p: any, fk: string, now = new Date()): boolean {
   const last = lastIntlDate(p, fk);
   if (!last) return false;
   const then = Date.parse(`${last}T00:00:00Z`);
-  return Number.isFinite(then) && now.getTime() - then <= YEAR_MS;
+  return Number.isFinite(then) && now.getTime() - then <= activeWindow(fk);
 }
 
 /** Next round-number milestone in internationals, if the player is close enough for it to be interesting. */

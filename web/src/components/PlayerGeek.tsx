@@ -36,7 +36,7 @@ export function FreshLine({ p, fk }: { p: any; fk: string }) {
 export function MilestoneChips({ p, fk }: { p: any; fk: string }) {
   const ms = milestones(p, fk);
   // A career that is still going in Tests must not grow a "37 runs from 4,000 T20I runs" chip
-  // after the player has left T20Is. About 12 months in this format, not any format.
+  // after the player has left T20Is. Tests use about 24 months; ODIs and T20Is use about 12.
   if (!ms.length || !activeInFormat(p, fk)) return null;
   const fmt = fk.startsWith('TEST') ? 'Test' : fk.startsWith('ODI') ? 'ODI' : 'T20I';
   return (
