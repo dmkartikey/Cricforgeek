@@ -61,4 +61,32 @@ const jan2025 = {
 assert.equal(activeInFormat(jan2025, 'TEST-male', now), true, 'Tests stay active for about 24 months');
 assert.equal(activeInFormat(jan2025, 'ODI-male', now), false, 'ODIs use about 12 months');
 
+// Women's ODIs are sparse. Fourteen months since the last ODI still counts; the same gap does not for men.
+const womenOdi = {
+  comps: [{ comp: 'women-odi', fam: 'ODI', g: 'female', bat: { r: 4200 } }],
+  seasons: { 'women-odi': [['2025']] },
+  recent: { bat: [['2025-10-01', 'women-odi', 'South Africa', 60]] },
+};
+assert.equal(activeInFormat(womenOdi, 'ODI-female', now), true, 'women ODIs stay active for about 24 months');
+const menOdiGap = {
+  comps: [{ comp: 'men-odi', fam: 'ODI', g: 'male', bat: { r: 4200 } }],
+  seasons: { 'men-odi': [['2025']] },
+  recent: { bat: [['2025-10-01', 'men-odi', 'South Africa', 60]] },
+};
+assert.equal(activeInFormat(menOdiGap, 'ODI-male', now), false, 'men ODIs still use about 12 months');
+
+// Women's Tests are occasional. Thirty months since the last one still counts; a men's Test that old does not.
+const womenTest = {
+  comps: [{ comp: 'women-test', fam: 'TEST', g: 'female', bat: { r: 800 } }],
+  seasons: { 'women-test': [['2024']] },
+  recent: { bat: [['2024-06-01', 'women-test', 'Australia', 40]] },
+};
+assert.equal(activeInFormat(womenTest, 'TEST-female', now), true, 'women Tests stay active for about four years');
+const menTestGap = {
+  comps: [{ comp: 'men-test', fam: 'TEST', g: 'male', bat: { r: 800 } }],
+  seasons: { 'men-test': [['2024']] },
+  recent: { bat: [['2024-06-01', 'men-test', 'Australia', 40]] },
+};
+assert.equal(activeInFormat(menTestGap, 'TEST-male', now), false, 'men Tests stay at about 24 months');
+
 console.log('milestone checks passed');

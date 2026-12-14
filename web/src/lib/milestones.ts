@@ -39,9 +39,16 @@ export function lastIntlDate(p: any, fk: string): string | null {
   return latest;
 }
 
-/** Tests are played in short series with long gaps, so two years still counts as active. ODIs and T20Is use one year. */
+/** How long a gap can be before the player counts as retired from this format.
+ *  Men's ODIs and T20Is are played often enough that a year is a real absence.
+ *  Women's ODIs come in short series, so a current player (Sciver-Brunt is the example) can go
+ *  more than a year between matches. Women's internationals use twice the men's window.
+ *  Tests are rarer: two years for men, four for women, whose Tests are only occasional. */
 function activeWindow(fk: string) {
-  return (fk.startsWith('TEST') ? 366 * 2 : 366) * DAY;
+  const [fam, g] = fk.split('-');
+  const women = g === 'female';
+  const years = fam === 'TEST' ? (women ? 4 : 2) : women ? 2 : 1;
+  return years * 366 * DAY;
 }
 
 /** True when the player has an international in this format within the active window. */
