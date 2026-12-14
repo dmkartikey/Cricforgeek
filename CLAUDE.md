@@ -7,14 +7,17 @@ When you change behaviour, add a short line to the decisions log at the bottom: 
 ## Build, run, test
 
 ```bash
-# Pipeline tests. No Cricsheet download.
+# Pipeline tests. No Cricsheet download. Includes the zip validator.
 cd pipeline && python3 -m pytest tests
+# A tiny non-zip fails; CRICSHEET_MIN_BYTES lowers the 10 MB floor for a real but small zip.
+bash pipeline/scripts/validate_cricsheet_zip.sh all_json.zip
 
-# Site. Needs Node 22. `npm run build` is the check (typecheck, Vite, prerender).
+# Site. Node 22. `npm test` is the milestone check; `npm run build` typechecks, builds and prerenders.
 cd web && npm ci && npm run dev     # http://localhost:5173
+cd web && npm test
 cd web && npm run build             # prerender skips itself when dist/data has no meta.json
 
-# Live Worker. Node's type stripper runs the simulated match day.
+# Live Worker. Needs Node 22.19 or newer: the tests run under node --experimental-strip-types.
 cd worker && npm ci && npm run typecheck && npm test
 ```
 
@@ -48,13 +51,13 @@ These are the definitions the pages and the methodology use. Change the code and
 - **Par score.** The chase total scaled by resources still left (overs and wickets), from cricforgeek's own table, not the official ICC table.
 - **Inferred pitch zones.** There is no ball-tracking. Zones are inferred from how a batter gets out and how they score, against the format's baseline. Weights are in `pipeline/cricforgeek/seeds/zones.json`.
 - **Home and away.** Internationals only. Home is the side that plays the most internationals at that ground.
-- **Coverage.** Tests, ODIs and T20Is have official match numbers. A missing number is a match Cricsheet does not have. Afghanistan is a full member and is absent entirely: Cricsheet publishes no Afghanistan matches.
+- **Coverage.** Tests, ODIs and T20Is have official match numbers. A missing number is a match Cricsheet does not have. Afghanistan is a full member and Cricsheet withholds those matches, so opponents' records miss those games too.
 
 ## QA labs
 
-Heavy or live-site checks are not part of `main`. They live on throwaway branches whose workflow runs only when that branch is pushed, then writes a report onto a results branch. Examples already in the remote history: `qa` → `qa-results`, `photo-check` → `photo-check-results`, `check-done` (reads the live site and changes nothing), `vision-ci` → `vision-results`.
+Heavy or live-site checks are not part of `main`. They live on throwaway branches whose workflow runs only when that branch is pushed. Branches in the remote history that follow this shape include `qa`, `photo-check` and `vision-ci`, each with a workflow of its own and a results branch for the output.
 
-Use the same shape for a one-off check: a branch that is not `main`, a workflow whose `on.push.branches` is only that branch, and a results branch for the output. Do not merge the lab branch, do not add its workflow to the nightly file, and delete the branch when the question is answered. Results branches can stay until someone replaces them; they are force-pushed.
+Use the same shape for a one-off check: a branch that is not `main`, and a workflow whose `on.push.branches` is only that branch. Do not merge the lab branch, and do not add its workflow to the nightly file. Delete the branch when the question is answered.
 
 ## Domain
 
@@ -62,10 +65,12 @@ The site is https://cricforgeek.site (`web/public/CNAME`). The `www` DNS record 
 
 ## Decisions
 
-- **#15 (merged).** Search, the players directory and compare were printing a Wikidata nickname (`Thala`, `Lala`) because the common name had been removed from the front of the alias list. The name that is printed is the Wikidata label or a longer same-surname form. Nicknames stay in the alias string so they still find the player.
-- **#16.** Afghanistan is a full member, but Cricsheet has no Afghanistan matches, so the side never appeared and Afghan players were filed under ICC World XI (the most common international side in the files we do have). Search skips composite sides such as World XI. The Teams page lists Afghanistan with a note, and Methodology says the matches are missing.
-- **#17.** The "next milestone" chip used the latest year of any format, so a player who had left T20Is but still played Tests was told they were 37 runs from 4,000 T20I runs. The chip is shown only when they have an international in that format within about the last 12 months. Kohli's T20I retirement in 2024 is the case; Cricsheet is short of his official 4,188 runs.
-- **#18.** On 27 and 28 Nov 2026 Cricsheet returned HTTP 200 with a 12 KB non-zip, and the nightly build died on `BadZipFile`. The download is checked with `unzip -tq` and a 10 MB minimum, retried, and replaced with the last good zip from the Actions cache. A failed build does not deploy. A second cron (14:17 UTC) covers a missed morning, and a gate skips it when a build has already succeeded that UTC day. A failure opens or updates one GitHub issue. Dispatching the workflow from the Worker cron would also cover a missed day, but that needs a GitHub token in the Worker, which was not added.
-- **#19.** The live feed credited both innings to the first name when the label was `Gambia,Mali Inning 1`. The text before ` Inning` is parsed, and when it names both sides the innings alternate.
-- **#20.** `worker/` was not in Dependabot. Minor and patch updates are now grouped per ecosystem; a major stays its own pull request. `react-router-dom` moved from 7.18.4 to 7.18.7 (two high advisories, still 7.x). `wrangler` moved from 4.149.0 to 4.173.1, which clears `undici`, `ws` and `miniflare` and stays on major 4. The 13 Dependabot pull requests that were already open were left open.
-- **#21.** Inline links are underlined, because accent on the body text is only about 1.1:1 (light) and 1.3:1 (dark). Light-theme gold is `#7A5608` so `.otd-y` and `.fs-rate` clear WCAG AA. The player tablist, scroll panels, search, the menu button and a few icon-only controls have a role and a name. Scorecard and stat-band headings no longer skip from `h1` to `h3`.
+This file is meant to merge after #16–#21. The log below is the behaviour of the repo once those are in, not a list of work still open.
+
+- **#15.** Search, the players directory and compare print a Wikidata label or a longer same-surname form, not a nickname (`Thala`, `Lala`). Nicknames stay in the alias string so they still find the player.
+- **#16.** Cricsheet withholds Afghanistan matches, so opponents' records miss those games. Search skips composite sides such as ICC World XI. The men's Teams page lists Afghanistan without a record. Compare and the player card use the same skip when they pick a side from the team list. The players directory shows the search team.
+- **#17.** The next-milestone chip needs an international in that format: about 24 months for Tests, about 12 for ODIs and T20Is. A season with no day is dated 31 December of its year, and the window is measured from that date. `cd web && npm test` covers this, and the nightly job runs it before the site build.
+- **#18.** The Cricsheet download must pass `unzip -tq` and a 10 MB minimum (`pipeline/scripts/validate_cricsheet_zip.sh`), with retries. A bad download uses the last zip that passed, cached by the hash of the file after the pipeline and the audit step have succeeded. The afternoon cron (14:17 UTC) builds again while the `nightly-failure` issue is open or the last success used that cache. A GitHub lookup error does not skip the build. The issue is closed only after a fresh archive has been deployed, and a failed deploy opens it too. No GitHub token was added to the Worker.
+- **#19.** When an innings label names both sides (`Gambia,Mali Inning 1`), odd innings go to the first name and even innings to the second. The score row has no toss. A follow-on, where the same side bats again, is not detected.
+- **#20.** `worker/` is in Dependabot. Minor and patch updates are grouped per ecosystem; a major stays its own pull request. `react-router-dom` is 7.18.7. `wrangler` is 4.173.1. The worker needs Node 22.19 or newer.
+- **#21.** Prose links are underlined. Accent against the body text is 2.55:1 in the light theme (`#0F6B4F` on `#13202B`) and 1.91:1 in the dark theme (`#3BBF8C` on `#E8EADF`). Names inside tables underline on hover or focus. Light-theme gold is `#7A5608`. The "New" badge uses the surface colour so it clears 4.5:1 on that gold. Scroll regions take the panel's name, and only a region with nothing to tab to is itself in the tab order.
