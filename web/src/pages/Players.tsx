@@ -157,7 +157,9 @@ export default function Players() {
           {team && <button type="button" className="chip" aria-pressed="true" onClick={() => pickTeam(team)}>{team} ×</button>}
           <span style={{ marginLeft: 'auto' }}><Seg label="View" value={view} onChange={setView} options={[['grid', 'Cards'], ['table', 'Table']]} /></span>
         </>}>
-        {!data ? <Loader text="Loading players" /> : !rows.length ? <div className="empty">No players match. Try fewer letters, or switch Active to “Ever”.</div>
+        {!data ? <Loader text="Loading players" /> : !rows.length ? <div className="empty">{team === 'Afghanistan'
+          ? 'Cricsheet has no Afghanistan matches, so nobody is filed under Afghanistan. A player who also played league cricket is listed under that side.'
+          : 'No players match. Try fewer letters, or switch Active to “Ever”.'}</div>
           : view === 'grid' ? (
             <div className="ptile-wrap">
               <div className="ptile-grid">{rows.slice(0, shown).map((p) => <Tile key={p[0]} p={p} fmt={s.fmt} />)}</div>

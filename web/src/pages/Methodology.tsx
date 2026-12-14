@@ -148,6 +148,7 @@ export default function Methodology() {
           <ul className="sub" style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6 }}>
             <li>Bowling and batting styles are known for {pct(meta.style_coverage, 0)} of deliveries. Pace/spin splits leave out the rest.</li>
             <li>First-class coverage is limited to what Cricsheet has: County Championship, Sheffield Shield, Plunket Shield, Sri Lanka's Major League and Tests. No Ranji Trophy yet.</li>
+            <li>Afghanistan is a full member, but Cricsheet publishes no Afghanistan matches. The side is listed on the Teams page without a record, and a player's search team skips composite sides such as ICC World XI.</li>
             <li>Rain-affected (DLS) matches use the revised target but are left out when fitting the win model.</li>
             <li>Win probability is not modelled for multi-day cricket yet.</li>
             <li>Test cricket has ball-by-ball records from December 2001. Older Tests are not included, so all-time records here mean "since 2001".</li>
