@@ -7,9 +7,12 @@ When you change behaviour, add a short line to the decisions log at the bottom: 
 ## Build, run, test
 
 ```bash
-# Pipeline tests. No Cricsheet download. Includes the zip validator.
-cd pipeline && python3 -m pytest tests
-# A tiny non-zip fails; CRICSHEET_MIN_BYTES lowers the 10 MB floor for a real but small zip.
+# Pipeline tests. No Cricsheet download. pytest is not in requirements.txt, so install it beside them.
+cd pipeline
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt pytest
+pytest
+# A tiny non-zip fails. CRICSHEET_MIN_BYTES lowers the 100 MB floor for a real but small zip.
 bash pipeline/scripts/validate_cricsheet_zip.sh all_json.zip
 
 # Site. Node 22. `npm test` is the milestone check; `npm run build` typechecks, builds and prerenders.
@@ -30,7 +33,11 @@ cd pipeline && pip install -r requirements.txt
 python -m cricforgeek.build --zip ../all_json.zip --people ../people.csv --work ../work --out ../web/public/data
 ```
 
-The nightly job is `.github/workflows/nightly.yml`. It downloads the archive, runs the pipeline, builds `web/`, and deploys `web/dist` to GitHub Pages. The live scores Worker is `.github/workflows/worker.yml` and deploys only when `worker/**` changes on `main`.
+The nightly job is `.github/workflows/nightly.yml`. It downloads the archive, runs the pipeline, builds `web/`, and deploys `web/dist` to GitHub Pages. A failed gate, build or deploy opens a GitHub issue from a separate `notify` job. The live scores Worker is `.github/workflows/worker.yml` and deploys only when `worker/**` changes on `main`.
+
+Repository secrets, by name only: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CRICDATA_KEY`, `ODDS_API_KEY`. Do not put a value in this file, in a commit, or in a log.
+
+The Worker is on free plans with a small budget: about 100 CricketData calls a day, and a scorecard costs 10 of those, plus about 500 odds credits a month. `npm test` in `worker/` does not call the live APIs. Do not point a local run at the real keys just to see a score.
 
 ## Conventions
 
@@ -69,8 +76,8 @@ This file is meant to merge after #16–#21. The log below is the behaviour of t
 
 - **#15.** Search, the players directory and compare print a Wikidata label or a longer same-surname form, not a nickname (`Thala`, `Lala`). Nicknames stay in the alias string so they still find the player.
 - **#16.** Cricsheet withholds Afghanistan matches, so opponents' records miss those games. Search skips composite sides such as ICC World XI. The men's Teams page lists Afghanistan without a record. Compare and the player card use the same skip when they pick a side from the team list. The players directory shows the search team.
-- **#17.** The next-milestone chip needs an international in that format: about 24 months for Tests, about 12 for ODIs and T20Is. A season with no day is dated 31 December of its year, and the window is measured from that date. `cd web && npm test` covers this, and the nightly job runs it before the site build.
-- **#18.** The Cricsheet download must pass `unzip -tq` and a 10 MB minimum (`pipeline/scripts/validate_cricsheet_zip.sh`), with retries. A bad download uses the last zip that passed, cached by the hash of the file after the pipeline and the audit step have succeeded. The afternoon cron (14:17 UTC) builds again while the `nightly-failure` issue is open or the last success used that cache. A GitHub lookup error does not skip the build. The issue is closed only after a fresh archive has been deployed, and a failed deploy opens it too. No GitHub token was added to the Worker.
-- **#19.** When an innings label names both sides (`Gambia,Mali Inning 1`), odd innings go to the first name and even innings to the second. The score row has no toss. A follow-on, where the same side bats again, is not detected.
+- **#17.** The next-milestone chip needs an international in that format. Men: about 24 months for Tests, about 12 for ODIs and T20Is. Women get twice that, because ODIs come in short series and Tests are only occasional. A season with no day is dated 31 December of its year, and the window is measured from that date. `cd web && npm test` covers this, and the nightly job runs it before the site build.
+- **#18.** The Cricsheet download must pass `unzip -tq` and a size floor (`pipeline/scripts/validate_cricsheet_zip.sh`): 100 MB, or half the cached zip when that is smaller. `curl -fsSL` is used, so an HTTP error fails the download, and the request has connect and total timeouts. A first run with no cache just builds from a fresh download. A bad download uses the last zip that passed, cached by the hash of the file after the pipeline and the audit step have succeeded. The afternoon cron (14:17 UTC) builds again while the `nightly-failure` issue is open or the last success used that cache. A GitHub lookup error does not skip the build. Failure alerts are a `notify` job that runs when `gate`, `build` or `deploy` fails, including a gate failure the later jobs never see. Only `notify` opens that failure issue; `build` does not have `issues: write`. The issue is closed from `deploy` only after a fresh archive has been deployed. No GitHub token was added to the Worker.
+- **#19.** When an innings label names both sides (`Gambia,Mali Inning 1`), odd innings go to the first name and even innings to the second. The score row has no toss. A follow-on, where the same side bats again, is not detected. A missing or non-string innings label falls back to the side at that index and does not throw.
 - **#20.** `worker/` is in Dependabot. Minor and patch updates are grouped per ecosystem; a major stays its own pull request. `react-router-dom` is 7.18.7. `wrangler` is 4.173.1. The worker needs Node 22.19 or newer.
 - **#21.** Prose links are underlined. Accent against the body text is 2.55:1 in the light theme (`#0F6B4F` on `#13202B`) and 1.91:1 in the dark theme (`#3BBF8C` on `#E8EADF`). Names inside tables underline on hover or focus. Light-theme gold is `#7A5608`. The "New" badge uses the surface colour so it clears 4.5:1 on that gold. Scroll regions take the panel's name, and only a region with nothing to tab to is itself in the tab order.
