@@ -1,7 +1,7 @@
 // Runs the Worker's schedule through a simulated day with fake API replies and checks it stays inside
 // the free limits: 100 CricketData calls a day (scorecards cost 10) and the monthly odds credits.
 import { tick, handle, type Env } from '../src/index.ts';
-import { normalize, parseCard, fairMarket, isInternational } from '../src/logic.ts';
+import { normalize, parseCard, fairMarket, isInternational, battingTeam } from '../src/logic.ts';
 
 let fail = 0;
 const ok = (cond: boolean, msg: string) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) fail++; };
@@ -145,6 +145,26 @@ ok(done.some((d: any) => d.id === 'nzind-1') && done.some((d: any) => d.id === '
 ok(!done.some((d: any) => d.id === 'nzind-3' || d.id === 'a-1'), 'upcoming matches and A-team stumps are not stored as results');
 ok(done.some((d: any) => d.id === 'saaus-t2' && d.fmt === 'TEST'), 'a Test with no matchType in the feed is stored, format read from its name');
 ok(isInternational('Afghanistan vs Bangladesh, One-off Test', ['Afghanistan', 'Bangladesh'], 'test', teams), 'full members count even when missing from the team list');
+const gmKnown = { male: { Gambia: [1], Mali: [1] }, female: {} };
+const bothSides = normalize([{ id: 'gm', name: 'Gambia vs Mali, 1st T20I', matchType: 't20', teams: ['Gambia', 'Mali'], status: 'live',
+  dateTimeGMT: '2026-11-01T14:00:00', matchStarted: true, matchEnded: false,
+  score: [{ r: 141, w: 6, o: 20, inning: 'Gambia,Mali Inning 1' }, { r: 102, w: 8, o: 17.3, inning: 'Gambia,Mali Inning 2' }] }], gmKnown);
+ok(bothSides.length === 1 && bothSides[0].innings.map((i) => i.team).join(',') === 'Gambia,Mali', 'a label that names both sides alternates the batting team');
+const testInns = [1, 2, 3, 4].map((n) => ({ r: 200, w: 10, o: 60, inning: `Gambia,Mali Inning ${n}` }));
+ok(battingTeam('Gambia,Mali Inning 1', ['Gambia', 'Mali'], 0) === 'Gambia' && battingTeam('Gambia,Mali Inning 2', ['Gambia', 'Mali'], 1) === 'Mali'
+  && testInns.map((s, i) => battingTeam(s.inning, ['Gambia', 'Mali'], i)).join(',') === 'Gambia,Mali,Gambia,Mali', 'test innings keep alternating when every label names both sides');
+ok(battingTeam('England Inning 1', ['England', 'Pakistan'], 0) === 'England', 'a normal innings label still names the batting side');
+// Follow-on: the side batting second is sent in again, so innings 3 is not the side that batted first.
+// Nothing on the score row says so, and the toss is not in this payload, so the label order still wins.
+ok(battingTeam('Gambia,Mali Inning 3', ['Gambia', 'Mali'], 2) === 'Gambia', 'follow-on is not detected: innings 3 stays with the first name in the label');
+ok(battingTeam('', ['England', 'Pakistan'], 0) === 'England' && battingTeam(null, ['England', 'Pakistan'], 1) === 'Pakistan'
+  && battingTeam(12, ['England', 'Pakistan'], 0) === 'England' && battingTeam({ side: 'nope' }, ['England', 'Pakistan'], 1) === 'Pakistan',
+  'a missing or odd batting-side field falls back by innings index and does not throw');
+const oddSide = normalize([{ id: 'odd', name: 'England vs Pakistan, 1st Test', matchType: 'test', teams: ['England', 'Pakistan'], status: 'live',
+  dateTimeGMT: '2026-11-01T14:00:00', matchStarted: true, matchEnded: false,
+  score: [{ r: 100, w: 2, o: 30 }, { r: 80, w: 1, o: 20, inning: null }, { r: 40, w: 0, o: 10, inning: { side: 'nope' } }] }],
+  { male: { England: [1], Pakistan: [1] }, female: {} });
+ok(oddSide.length === 1 && oddSide[0].innings.map((i) => i.team).join(',') === 'England,Pakistan,England', 'a score row with no usable innings label still gets a side');
 ok(seriesCalls <= 13 && infoCalls <= 12, `series backfill stays small (${seriesCalls} searches, ${infoCalls} match look-ups)`);
 ok(recentCalls <= 6, `recent-results calls stay small (${recentCalls})`);
 
