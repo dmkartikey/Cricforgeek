@@ -1,0 +1,55 @@
+// Kohli retired from T20Is in 2024. Cricsheet is short of the official 4,188 runs, and the old chip
+// still said "37 runs from 4,000 T20I runs" because he kept playing other formats.
+// Run: node --experimental-strip-types scripts/milestones.test.ts
+import assert from 'node:assert/strict';
+import { activeInFormat, milestones } from '../src/lib/milestones.ts';
+
+const kohli = {
+  comps: [
+    { comp: 'men-t20i', fam: 'T20', g: 'male', bat: { r: 3963 } },
+    { comp: 'men-test', fam: 'TEST', g: 'male', bat: { r: 9230 } },
+    { comp: 'ipl', fam: 'T20', g: 'male', bat: { r: 8000 } },
+  ],
+  seasons: { 'men-t20i': [['2024']], 'men-test': [['2026']], ipl: [['2026']] },
+  recent: {
+    bat: [
+      ['2024-06-29', 'men-t20i', 'South Africa', 76],
+      ['2026-05-01', 'ipl', 'Chennai', 40],
+      ['2026-11-20', 'men-test', 'Australia', 80],
+    ],
+  },
+  teams: [['India', 'male', '2008', '2026', 500]],
+};
+
+const now = new Date('2026-12-14T00:00:00Z');
+const t20 = milestones(kohli, 'T20-male');
+assert.equal(t20.length, 1);
+assert.equal(t20[0].kind, 'runs');
+assert.equal(t20[0].next, 4000);
+assert.equal(t20[0].need, 37);
+assert.equal(activeInFormat(kohli, 'T20-male', now), false, 'retired from T20Is in 2024');
+assert.equal(activeInFormat(kohli, 'TEST-male', now), true, 'still playing Tests');
+
+const active = {
+  comps: [{ comp: 'men-t20i', fam: 'T20', g: 'male', bat: { r: 3800 } }],
+  seasons: { 'men-t20i': [['2026']] },
+  recent: { bat: [['2026-03-02', 'men-t20i', 'England', 50]] },
+};
+assert.equal(activeInFormat(active, 'T20-male', now), true);
+
+// League games pushed the international out of the last-25 window; the season year still counts.
+const windowed = {
+  comps: [{ comp: 'men-odi', fam: 'ODI', g: 'male', bat: { r: 9600 } }],
+  seasons: { 'men-odi': [['2025/26']] },
+  recent: { bat: [['2024-01-01', 'ipl', 'Mumbai', 20]] },
+};
+assert.equal(activeInFormat(windowed, 'ODI-male', now), true);
+
+const longGone = {
+  comps: [{ comp: 'men-t20i', fam: 'T20', g: 'male', bowl: { w: 90 } }],
+  seasons: { 'men-t20i': [['2024']] },
+  recent: { bowl: [] },
+};
+assert.equal(activeInFormat(longGone, 'T20-male', now), false);
+
+console.log('milestone checks passed');

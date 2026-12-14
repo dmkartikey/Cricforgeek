@@ -38,24 +38,7 @@ export function rolling(inns: number[][], n: number, kind: 'bat' | 'bowl') {
   return out;
 }
 
-const STEPS: Record<string, { r: number[]; w: number[] }> = {
-  TEST: { r: [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000, 15000, 16000], w: [50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 700, 800] },
-  ODI: { r: [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000, 15000], w: [50, 100, 150, 200, 250, 300, 350, 400, 450, 500] },
-  T20: { r: [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000], w: [25, 50, 75, 100, 125, 150, 175, 200] },
-};
-/** Next round-number milestone in internationals, if the player is close enough for it to be interesting. */
-export function milestones(p: any, fk: string) {
-  const [fam, g] = fk.split('-');
-  const st = STEPS[fam];
-  if (!st) return [];
-  const intl = (p.comps ?? []).filter((c: any) => c.fam === fam && c.g === g && /^(men|women)-/.test(c.comp));
-  const runs = intl.reduce((a: number, c: any) => a + (c.bat?.r ?? 0), 0), wkts = intl.reduce((a: number, c: any) => a + (c.bowl?.w ?? 0), 0);
-  const out: { kind: 'runs' | 'wkts'; have: number; next: number; need: number }[] = [];
-  const nextR = st.r.find((x) => x > runs), nextW = st.w.find((x) => x > wkts);
-  if (nextR && runs >= nextR * 0.75 && runs > 0) out.push({ kind: 'runs', have: runs, next: nextR, need: nextR - runs });
-  if (nextW && wkts >= nextW * 0.7 && wkts > 0) out.push({ kind: 'wkts', have: wkts, next: nextW, need: nextW - wkts });
-  return out;
-}
+export { activeInFormat, milestones } from './milestones';
 
 /** Hundreds ÷ (fifties + hundreds). */
 export const conversion = (c50?: number, c100?: number) => ((c50 ?? 0) + (c100 ?? 0) ? (c100 ?? 0) / ((c50 ?? 0) + (c100 ?? 0)) : NaN);

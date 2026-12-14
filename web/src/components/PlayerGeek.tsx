@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { d1, d2, dateShort, n0, pct } from '../lib/fmt';
 import { useData } from '../lib/data';
 import { DCAT } from '../lib/labels';
-import { GLOSSARY, milestones, region, rolling, useNewer } from '../lib/geek';
+import { GLOSSARY, activeInFormat, milestones, region, rolling, useNewer } from '../lib/geek';
 import { InfoTip, Mini, Panel } from './ui';
 import { LineChart } from './charts';
 import { Table } from './Table';
@@ -35,8 +35,9 @@ export function FreshLine({ p, fk }: { p: any; fk: string }) {
 
 export function MilestoneChips({ p, fk }: { p: any; fk: string }) {
   const ms = milestones(p, fk);
-  const last = (p.teams ?? []).reduce((a: number, t: any) => Math.max(a, +t[3] || 0), 0);
-  if (!ms.length || last < new Date().getFullYear() - 1) return null;
+  // A career that is still going in Tests must not grow a "37 runs from 4,000 T20I runs" chip
+  // after the player has left T20Is. About 12 months in this format, not any format.
+  if (!ms.length || !activeInFormat(p, fk)) return null;
   const fmt = fk.startsWith('TEST') ? 'Test' : fk.startsWith('ODI') ? 'ODI' : 'T20I';
   return (
     <div className="chips milestones">
