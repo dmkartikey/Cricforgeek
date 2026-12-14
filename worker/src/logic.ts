@@ -59,20 +59,22 @@ export function parseOvers(o: number | string) {
  *  to follow that label order: the first name bats the odd innings, the second name the even
  *  ones. The score row does not carry the toss (that arrives later, on the scorecard), so
  *  this cannot see a follow-on, where the side that batted second bats again straight away. */
-export function battingTeam(label: string, teams: string[], index: number): string {
-  const head = (label.split(/\s+Inning\b/i)[0] ?? '').trim();
+export function battingTeam(label: unknown, teams: unknown, index: number): string {
+  const text = typeof label === 'string' ? label : '';
+  const sides = (Array.isArray(teams) ? teams : []).filter((t): t is string => typeof t === 'string' && t.length > 0);
+  const head = (text.split(/\s+Inning\b/i)[0] ?? '').trim();
   const parts = head.split(',').map((s) => s.trim()).filter(Boolean);
   const named = [...new Set(parts.flatMap((p) => {
-    const hit = teams.find((t) => t.toLowerCase() === p.toLowerCase());
+    const hit = sides.find((t) => t.toLowerCase() === p.toLowerCase());
     return hit ? [hit] : [];
   }))];
   if (named.length >= 2) {
-    const n = Number(/Inning\s+(\d+)/i.exec(label)?.[1] ?? index + 1);
+    const n = Number(/Inning\s+(\d+)/i.exec(text)?.[1] ?? index + 1);
     return n % 2 === 1 ? named[0] : named[1];
   }
   if (named.length === 1) return named[0];
-  const prefix = [...teams].sort((a, b) => b.length - a.length).find((t) => head.toLowerCase().startsWith(t.toLowerCase()));
-  return prefix ?? (head || teams[index % Math.max(teams.length, 1)] || label);
+  const prefix = [...sides].sort((a, b) => b.length - a.length).find((t) => head.toLowerCase().startsWith(t.toLowerCase()));
+  return prefix ?? (head || sides[index % Math.max(sides.length, 1)] || text);
 }
 
 export function normalize(raw: any[], known: Record<string, Record<string, unknown>> | null): LiveMatch[] {
@@ -84,7 +86,7 @@ export function normalize(raw: any[], known: Record<string, Record<string, unkno
     const short: Record<string, string> = {};
     for (const t of m.teamInfo ?? []) short[t.name] = t.shortname;
     const innings: Inn[] = (m.score ?? []).map((s: any, index: number) => {
-      const label = String(s.inning ?? '');
+      const label = typeof s.inning === 'string' ? s.inning : '';
       const team = battingTeam(label, teams, index);
       return { team, r: +s.r || 0, w: +s.w || 0, o: +s.o || 0, label };
     });

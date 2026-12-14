@@ -157,6 +157,14 @@ ok(battingTeam('England Inning 1', ['England', 'Pakistan'], 0) === 'England', 'a
 // Follow-on: the side batting second is sent in again, so innings 3 is not the side that batted first.
 // Nothing on the score row says so, and the toss is not in this payload, so the label order still wins.
 ok(battingTeam('Gambia,Mali Inning 3', ['Gambia', 'Mali'], 2) === 'Gambia', 'follow-on is not detected: innings 3 stays with the first name in the label');
+ok(battingTeam('', ['England', 'Pakistan'], 0) === 'England' && battingTeam(null, ['England', 'Pakistan'], 1) === 'Pakistan'
+  && battingTeam(12, ['England', 'Pakistan'], 0) === 'England' && battingTeam({ side: 'nope' }, ['England', 'Pakistan'], 1) === 'Pakistan',
+  'a missing or odd batting-side field falls back by innings index and does not throw');
+const oddSide = normalize([{ id: 'odd', name: 'England vs Pakistan, 1st Test', matchType: 'test', teams: ['England', 'Pakistan'], status: 'live',
+  dateTimeGMT: '2026-11-01T14:00:00', matchStarted: true, matchEnded: false,
+  score: [{ r: 100, w: 2, o: 30 }, { r: 80, w: 1, o: 20, inning: null }, { r: 40, w: 0, o: 10, inning: { side: 'nope' } }] }],
+  { male: { England: [1], Pakistan: [1] }, female: {} });
+ok(oddSide.length === 1 && oddSide[0].innings.map((i) => i.team).join(',') === 'England,Pakistan,England', 'a score row with no usable innings label still gets a side');
 ok(seriesCalls <= 13 && infoCalls <= 12, `series backfill stays small (${seriesCalls} searches, ${infoCalls} match look-ups)`);
 ok(recentCalls <= 6, `recent-results calls stay small (${recentCalls})`);
 
