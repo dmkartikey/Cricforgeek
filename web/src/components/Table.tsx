@@ -1,16 +1,18 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useContext, useMemo, useState } from 'react';
+import { PanelHeading } from './ui';
 
 export type Col<R> = {
   key: string; label: string; get: (r: R) => number | string | null | undefined;
   fmt?: (v: any, r: R) => ReactNode; left?: boolean; sortable?: boolean; title?: string; desc?: boolean;
 };
 
-export function Table<R>({ cols, rows, sort, limit, rank, empty = 'No data.' }: {
-  cols: Col<R>[]; rows: R[]; sort?: string; limit?: number; rank?: boolean; empty?: string;
+export function Table<R>({ cols, rows, sort, limit, rank, empty = 'No data.', label }: {
+  cols: Col<R>[]; rows: R[]; sort?: string; limit?: number; rank?: boolean; empty?: string; label?: string;
 }) {
   const [key, setKey] = useState(sort ?? '');
   const [dir, setDir] = useState<'desc' | 'asc'>('desc');
   const [shown, setShown] = useState(limit ?? 1e9);
+  const headingId = useContext(PanelHeading);
   const sorted = useMemo(() => {
     const c = cols.find((x) => x.key === key);
     if (!c) return rows;
@@ -31,7 +33,7 @@ export function Table<R>({ cols, rows, sort, limit, rank, empty = 'No data.' }: 
     else { setKey(c.key); setDir(c.desc === false ? 'asc' : 'desc'); }
   };
   return (
-    <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
+    <div className="tbl-wrap" role="region" aria-label={label} aria-labelledby={label ? undefined : headingId}>
       <table className="tbl">
         <thead>
           <tr>

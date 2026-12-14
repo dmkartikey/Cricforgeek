@@ -151,7 +151,7 @@ export default function Player() {
       {all ? <OverallView p={p} fks={fks} setFk={setFk} /> : (
         <>
           <div className="ptabs">
-            <div className="ptabs-list" role="tablist" aria-label="Sections" tabIndex={0}>
+            <div className="ptabs-list" role="tablist" aria-label="Sections">
               {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
             </div>
             {hasBat && hasBowl && <Seg label="Discipline" value={r} onChange={setRole} options={[['bat', 'Batting'], ['bowl', 'Bowling']]} />}

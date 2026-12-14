@@ -62,9 +62,10 @@ export default function LatestStrip() {
           ))}
         </div>
       </div>
-      <div className="latest-strip" role="list" tabIndex={0} aria-label="Latest matches, scroll sideways">
+      <ul className="latest-strip" aria-labelledby="latest-h">
         {shown.map((i) => (
-          <button key={i.key} role="listitem" className={`lm${open === i.key ? ' on' : ''}`} onClick={() => setOpen(open === i.key ? null : i.key)} aria-expanded={open === i.key}>
+          <li key={i.key}>
+            <button className={`lm${open === i.key ? ' on' : ''}`} onClick={() => setOpen(open === i.key ? null : i.key)} aria-expanded={open === i.key}>
             <span className="lm-top"><span>{dateShort(i.date)}</span><span className="lm-fmt">{FMT[i.fmt]}{i.gender === 'female' ? ' · W' : ''}</span></span>
             {i.teams.map((t) => (
               <span key={t} className={`lm-row${i.winner === t ? ' w' : ''}`}><span className="lm-t">{base(t)}</span>
@@ -72,9 +73,10 @@ export default function LatestStrip() {
             ))}
             <span className="lm-res">{i.result}</span>
             {i.liveId && <span className="lm-new">New</span>}
-          </button>
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
       {sel && (
         <div className="latest-detail fade-in">
           <div className="ld-head">

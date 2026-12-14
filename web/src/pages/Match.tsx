@@ -114,7 +114,7 @@ export default function Match() {
       <TurningCallout m={m} team={team} nm={nm} />
 
       <div>
-        <div className="inn-tabs" role="tablist" aria-label="Innings" tabIndex={0}>
+        <div className="inn-tabs" role="tablist" aria-label="Innings">
           {innings.map((k) => {
             const x = ex(k);
             return (
@@ -127,8 +127,8 @@ export default function Match() {
           })}
         </div>
         <div className="card fade-in" key={sel}>
-          <div className="card-sec sc-scroll" tabIndex={0} aria-label="Scorecard, scroll sideways for more columns">
-            <h2 className="kicker">Batting</h2>
+          <div className="card-sec sc-scroll" role="region" aria-labelledby="sc-batting">
+            <h2 className="kicker" id="sc-batting">Batting</h2>
             <table className="sc">
               <thead><tr>
                 <th scope="col">Batter</th><th scope="col" className="left hide-sm">Dismissal</th><th scope="col">R</th><th scope="col">B</th>
@@ -168,8 +168,8 @@ export default function Match() {
             </div>
           )}
 
-          <div className="card-sec sc-scroll" tabIndex={0} aria-label="Scorecard, scroll sideways for more columns">
-            <h2 className="kicker">Bowling</h2>
+          <div className="card-sec sc-scroll" role="region" aria-labelledby="sc-bowling">
+            <h2 className="kicker" id="sc-bowling">Bowling</h2>
             <table className="sc">
               <thead><tr>
                 <th scope="col">Bowler</th><th scope="col">O</th><th scope="col">M</th><th scope="col">R</th><th scope="col">W</th><th scope="col">Econ</th>

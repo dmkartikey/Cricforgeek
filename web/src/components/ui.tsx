@@ -1,5 +1,5 @@
 import { badgeColour, flagCode, flagUrl, monogram } from '../lib/teamflags';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PREVIEW } from '../lib/data';
 import { addPin, isPinned, Pin, removePin, useBoards } from '../lib/pins';
@@ -8,17 +8,35 @@ import { useFullName } from '../lib/names';
 
 type PinSpec = Omit<Pin, 'at'> | null | undefined;
 
+/** Id of the panel's heading, so a table region inside it can take that name. */
+export const PanelHeading = createContext<string | undefined>(undefined);
+
+/** A sideways-scrolling block. `scroll` is for a region whose contents cannot be tabbed to. */
+export function Region({ children, className = 'tbl-wrap', name, scroll = false }: {
+  children: ReactNode; className?: string; name?: string; scroll?: boolean;
+}) {
+  const fromPanel = useContext(PanelHeading);
+  return (
+    <div className={className} role="region" aria-label={name} aria-labelledby={name ? undefined : fromPanel}
+      tabIndex={scroll ? 0 : undefined}>
+      {children}
+    </div>
+  );
+}
+
 export function Panel({ title, sub, right, children, flush, className = '', eyebrow, tools, foot, pin, id }: {
   title?: ReactNode; sub?: ReactNode; right?: ReactNode; children?: ReactNode; flush?: boolean; className?: string;
   eyebrow?: ReactNode; tools?: ReactNode; foot?: ReactNode; pin?: PinSpec; id?: string;
 }) {
+  const headingId = useId();
   return (
+    <PanelHeading.Provider value={title ? headingId : undefined}>
     <section id={id} className={`panel fade-in ${flush ? 'flush' : ''} ${className}`}>
       {(title || right || eyebrow || pin) && (
         <div className="panel-head">
           <div className="panel-title">
             {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-            {title && <h2>{title}</h2>}
+            {title && <h2 id={headingId}>{title}</h2>}
             {sub && <div className="sub">{sub}</div>}
           </div>
           {(right || pin) && <div className="panel-actions">{right}{pin && <PinButton pin={pin} />}</div>}
@@ -28,6 +46,7 @@ export function Panel({ title, sub, right, children, flush, className = '', eyeb
       {children}
       {foot && <div className="panel-foot">{foot}</div>}
     </section>
+    </PanelHeading.Provider>
   );
 }
 
@@ -344,7 +363,7 @@ export function ScrollTabs({ children, style }: { children: ReactNode; style?: R
   const nudge = (d: number) => ref.current?.scrollBy({ left: d * 160, behavior: 'smooth' });
   return (
     <div className={`tabs-wrap${more.o ? ' over' : ''}${more.l ? ' more-l' : ''}${more.r ? ' more-r' : ''}`}>
-      <div ref={ref} className="tabs" role="tablist" tabIndex={0} style={style}>{children}</div>
+      <div ref={ref} className="tabs" role="tablist" style={style}>{children}</div>
       {more.l && <button className="tabs-arrow l" aria-label="Show earlier tabs" onClick={() => nudge(-1)}>‹</button>}
       {more.r && <button className="tabs-arrow r" aria-label="Show more tabs" onClick={() => nudge(1)}>›</button>}
     </div>

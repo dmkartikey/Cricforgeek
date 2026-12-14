@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { usePageMeta } from '../lib/meta';
 import { useData } from '../lib/data';
 import { dateShort, n0, pct } from '../lib/fmt';
-import { ErrorBox, Legend, Loader, MiniSelect, Panel, Seg } from '../components/ui';
+import { ErrorBox, Legend, Loader, MiniSelect, Panel, Region, Seg } from '../components/ui';
 import { Columns, LineChart } from '../components/charts';
 
 function DataChecks() {
@@ -85,7 +85,7 @@ export default function Methodology() {
           <div className="muted" style={{ fontSize: 12 }}>Chase model calibration by predicted decile. Log loss {m.wp_logloss?.[cal]}. Lines that overlap mean the model is honest.</div>
         </Panel>
         <Panel title="Run expectancy · men's T20" sub="Expected runs still to come, by overs left (columns) and wickets down (rows).">
-          <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
+          <Region scroll>
             <table className="tbl">
               <thead><tr><th scope="col">Wkts</th>{[20, 16, 12, 8, 4, 1].map((o) => <th key={o} scope="col">{o} ov</th>)}</tr></thead>
               <tbody>
@@ -94,13 +94,13 @@ export default function Methodology() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </Region>
         </Panel>
       </div>
       <Panel title="4 · Inferred pitch zones" sub={meta.zones_about}>
         <div className="notice">Cricsheet has no ball-tracking (no line, length, speed or movement). Pitch maps here are inferred from how batters get out, shown with a confidence score,
           and should be read as scouting hints rather than measurements. If ball-tracking data becomes available, it can replace these weights directly.</div>
-        <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
+        <Region scroll>
           <table className="tbl">
             <thead><tr><th scope="col">Dismissal</th><th scope="col">Confidence</th>{z.lengths.map((l: string) => <th key={l} scope="col">{l}</th>)}<th scope="col">Main line</th></tr></thead>
             <tbody>
@@ -113,10 +113,10 @@ export default function Methodology() {
               ))}
             </tbody>
           </table>
-        </div>
+        </Region>
         <h3>Scoring and dot-ball zones</h3>
         <p className="sub">{meta.zones_about_runs ?? 'Scoring zones spread each scoring outcome over the lengths and lines it usually comes from.'}</p>
-        <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
+        <Region scroll>
           <table className="tbl">
             <thead><tr><th scope="col">Outcome</th><th scope="col">Confidence</th>{z.lengths.map((l: string) => <th key={l} scope="col">{l}</th>)}<th scope="col">Main line</th></tr></thead>
             <tbody>
@@ -129,7 +129,7 @@ export default function Methodology() {
               ))}
             </tbody>
           </table>
-        </div>
+        </Region>
         <p className="sub">Bowling maps work the same way from the other end: a bowler's wickets, runs conceded and dot balls are compared with the average bowler of the same
           type (pace or spin) against the same batting hand and in the same phase. Every pitch map can be filtered by phase, and by bowler type (batting) or batter hand (bowling).</p>
         <p className="sub">A batter's map compares their dismissal mix with the average batter in the same format against the same bowler type (pace or spin). "Within their own game"

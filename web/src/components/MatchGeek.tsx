@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { d1, n0, overs, signed } from '../lib/fmt';
 import { useData } from '../lib/data';
 import { GLOSSARY, parScore } from '../lib/geek';
-import { InfoTip, Legend, Panel } from './ui';
+import { InfoTip, Legend, Panel, Region } from './ui';
 import { LineChart } from './charts';
 
 type Nm = (p: string) => string;
@@ -109,7 +109,7 @@ export function Sessions({ m }: { m: any }) {
   return (
     <Panel title={<>Session by session <span className="est-badge">Estimated</span> <InfoTip text={GLOSSARY.sessions} /></>}
       sub={`Who won each session: ${[...tally.entries()].map(([k, n]) => `${k} ${n}`).join(' · ')}. A session goes to the side ahead by more than 20 runs, counting each wicket as 30 runs.`} flush>
-            <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
+      <Region scroll>
         <table className="tbl sessions">
           <thead><tr><th scope="col">Day</th><th scope="col">Morning</th><th scope="col">Afternoon</th><th scope="col">Evening</th></tr></thead>
           <tbody>
@@ -131,7 +131,7 @@ export function Sessions({ m }: { m: any }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </Region>
     </Panel>
   );
 }

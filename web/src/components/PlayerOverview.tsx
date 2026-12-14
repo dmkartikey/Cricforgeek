@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { bat, bowl } from '../lib/stats';
 import { d1, d2, n0 } from '../lib/fmt';
 import { FAM_LABEL } from '../lib/labels';
-import { Mini, Panel } from './ui';
+import { Mini, Panel, Region } from './ui';
 import { LineChart } from './charts';
 import { Board, SbCell } from './Scoreboard';
 import { weightedRating } from '../lib/card';
@@ -66,7 +66,7 @@ export function FormatStrip({ p, fks, fk, setFk }: { p: any; fks: string[]; fk: 
   const share = list.map((k, i) => ({ k, r: (bowler ? p.summary[k].bowl?.w : p.summary[k].bat?.r) ?? 0, c: COLORS[i % COLORS.length] })).filter((x) => x.r > 0);
   const totMain = bowler ? tot.w : tot.r;
   return (
-    <div className="fmt-strip" role="tablist" aria-label="Format" tabIndex={0}>
+    <div className="fmt-strip" role="tablist" aria-label="Format">
       <button type="button" role="tab" aria-selected={fk === 'all'} className="fs-tile all" onClick={() => setFk('all')}>
         <span className="fs-top"><span className="fs-ball all" aria-hidden="true"><i /><i /><i /></span><span className="fs-name">All formats</span><span className="fs-span">{span}</span></span>
         <span className="fs-mid"><span className="fs-big">{n0(totMain)}<small>{bowler ? 'wkts' : 'runs'}</small></span></span>
@@ -156,7 +156,7 @@ export function OverallView({ p, fks, setFk }: { p: any; fks: string[]; setFk: (
       </Board>
 
       <Panel flush title="Format by format" sub="Tap a row to open that format. Internationals are shown under each format where they exist.">
-        <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
+        <Region>
           <table className="tbl ov-tbl">
             <thead><tr><th scope="col" className="left">Format</th><th scope="col">Inns</th><th scope="col">Runs</th><th scope="col">Avg</th><th scope="col">SR</th>
               <th scope="col">100s</th><th scope="col">HS</th><th scope="col" className="sep">Wkts</th><th scope="col">Avg</th><th scope="col">Econ</th><th scope="col">Best</th></tr></thead>
@@ -180,7 +180,7 @@ export function OverallView({ p, fks, setFk }: { p: any; fks: string[]; setFk: (
               })}
             </tbody>
           </table>
-        </div>
+        </Region>
       </Panel>
 
       <div className="bento">
