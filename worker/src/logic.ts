@@ -55,8 +55,10 @@ export function parseOvers(o: number | string) {
 /** Which side is batting.
  *  The feed usually says "England Inning 1". Some rows name both sides every time
  *  ("Gambia,Mali Inning 1"). Matching the start of that string gives both innings to the
- *  first name. When the text before " Inning" names more than one side, the innings
- *  alternate: an odd number is the first of those names, an even number the other. */
+ *  first name. When the text before " Inning" names more than one side, innings are assumed
+ *  to follow that label order: the first name bats the odd innings, the second name the even
+ *  ones. The score row does not carry the toss (that arrives later, on the scorecard), so
+ *  this cannot see a follow-on, where the side that batted second bats again straight away. */
 export function battingTeam(label: string, teams: string[], index: number): string {
   const head = (label.split(/\s+Inning\b/i)[0] ?? '').trim();
   const parts = head.split(',').map((s) => s.trim()).filter(Boolean);

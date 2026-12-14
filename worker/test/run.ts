@@ -154,6 +154,9 @@ const testInns = [1, 2, 3, 4].map((n) => ({ r: 200, w: 10, o: 60, inning: `Gambi
 ok(battingTeam('Gambia,Mali Inning 1', ['Gambia', 'Mali'], 0) === 'Gambia' && battingTeam('Gambia,Mali Inning 2', ['Gambia', 'Mali'], 1) === 'Mali'
   && testInns.map((s, i) => battingTeam(s.inning, ['Gambia', 'Mali'], i)).join(',') === 'Gambia,Mali,Gambia,Mali', 'test innings keep alternating when every label names both sides');
 ok(battingTeam('England Inning 1', ['England', 'Pakistan'], 0) === 'England', 'a normal innings label still names the batting side');
+// Follow-on: the side batting second is sent in again, so innings 3 is not the side that batted first.
+// Nothing on the score row says so, and the toss is not in this payload, so the label order still wins.
+ok(battingTeam('Gambia,Mali Inning 3', ['Gambia', 'Mali'], 2) === 'Gambia', 'follow-on is not detected: innings 3 stays with the first name in the label');
 ok(seriesCalls <= 13 && infoCalls <= 12, `series backfill stays small (${seriesCalls} searches, ${infoCalls} match look-ups)`);
 ok(recentCalls <= 6, `recent-results calls stay small (${recentCalls})`);
 
