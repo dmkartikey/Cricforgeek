@@ -190,8 +190,21 @@ function revealFor(p) {
   // all-rounders use one of the two approved reveals, by their stronger discipline (never the rejected mockup options)
   return (p.bat?.rating ?? 0) >= (p.bowl?.rating ?? 0) ? 'six' : 'bowled';
 }
+/** Same order as the text painted on the front, so the accessible name starts with what axe sees. */
+function cardName(p) {
+  const r = rating(p), [tn] = TIER(r);
+  const bits = [`${tn} · ${p.fmt}`];
+  if (p.partial) bits.push(String(p.partial));
+  bits.push(String(r), 'RATING');
+  if (p.role === 'all') bits.push(`BAT ${Math.round(p.bat.rating ?? avgP(p.bat.meters))}`, `BOWL ${Math.round(p.bowl.rating ?? avgP(p.bowl.meters))}`);
+  if (!p.photo && p.initials) bits.push(p.initials);
+  bits.push(p.name, p.team, p.roleText);
+  for (const [l, v] of p.trio ?? []) bits.push(String(l), String(v));
+  return `${bits.filter((x) => String(x).trim()).join(' ')}. Press to turn the card over`;
+}
 export function mountCard(stage, p, startBack = false) {
-  stage.innerHTML = `<div class="fx"></div><div class="pc-card${startBack ? ' on-back' : ''}" tabindex="0" role="button" aria-label="${esc(p.name)}. Press to turn the card over">${cardHtml(p)}</div>`;
+  const name = esc(cardName(p));
+  stage.innerHTML = `<div class="fx"></div><div class="pc-card${startBack ? ' on-back' : ''}" tabindex="0" role="button" aria-label="${name}"><span class="sr">${name}</span>${cardHtml(p)}</div>`;
   const card = stage.querySelector('.pc-card'), front = card.querySelector('.front');
   if (startBack) card.style.transform = 'rotateY(180deg)';
   card.querySelectorAll('.pc-tabs button').forEach((b) => b.addEventListener('click', (e) => {

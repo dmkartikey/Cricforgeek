@@ -312,15 +312,37 @@ export function Lollipop({ rows, fmt }: { rows: { id: string; name: string; meta
 
 // ---------- side drawer ----------
 export function Drawer({ title, sub, onClose, children }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode }) {
+  const panel = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+    const root = panel.current;
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = () => root
+      ? [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      : [];
+    const list = focusable();
+    (list[0] ?? root)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { onCloseRef.current(); return; }
+      if (e.key !== 'Tab' || !root) return;
+      const items = focusable();
+      if (!items.length) { e.preventDefault(); root.focus(); return; }
+      const first = items[0], last = items[items.length - 1];
+      const inside = root.contains(document.activeElement);
+      if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (back?.isConnected) back.focus();
+    };
+  }, []);
   return (
     <>
       <div className="drawer-scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Breakdown'}>
+      <aside ref={panel} className="drawer" role="dialog" aria-modal="true" tabIndex={-1} aria-label={typeof title === 'string' ? title : 'Breakdown'}>
         <div className="drawer-head">
           <div className="stack" style={{ gap: 4 }}><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
