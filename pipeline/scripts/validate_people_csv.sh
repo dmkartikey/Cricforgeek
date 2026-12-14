@@ -1,7 +1,8 @@
 #!/bin/sh
 # Exit 0 only when the file is Cricsheet's player registry: a header that starts with
 # identifier, and enough data rows to be the real file (about 19,000). The default floor
-# is 10,000. The workflow lowers it to half the cached file when that is smaller.
+# is 10,000, used when there is no cached file. With a cache, the workflow sets the
+# floor to about 90% of that file's row count.
 # PEOPLE_MIN_ROWS overrides the floor (the tests use a few rows).
 set -eu
 file=${1:?usage: validate_people_csv.sh <csv>}

@@ -95,9 +95,11 @@ jobs:
               except Exception:
                   print("open")
                   raise SystemExit
-              used = any(step.get("name") == "Note a stale Cricsheet download" and step.get("conclusion") == "success"
+              # Plain echo, run only for a cached publish. Anything but skipped means the run was stale,
+              # including when the issue comment itself failed.
+              used = any(step.get("name") == "Mark a stale Cricsheet download" and step.get("conclusion") not in (None, "skipped")
                          for job in jobs for step in (job.get("steps") or []))
-              print("cache" if used else "fresh")  # the step runs when either file came from cache
+              print("cache" if used else "fresh")
               raise SystemExit
           print("none")
           PY
@@ -134,6 +136,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: Test the nightly issue helper
+        run: node .github/nightly-issue.test.cjs
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -200,13 +205,13 @@ jobs:
             echo "::error::Cricsheet did not return a valid zip and there is no cached copy. Leaving the last published site in place."
             exit 1
           fi
-          # 10,000 data rows, or half the cached registry when that is smaller.
+          # 10,000 data rows when there is no cache. With a cache, about 90% of that file's rows.
           people_from=none
           pfloor=10000
           if [ -f cricsheet-good/people.csv ]; then
             pcached=$(awk 'NR>1 && $0 !~ /^[[:space:]]*$/ { n++ } END { print n+0 }' cricsheet-good/people.csv)
-            phalf=$((pcached / 2))
-            if [ "$phalf" -gt 0 ] && [ "$phalf" -lt "$pfloor" ]; then pfloor=$phalf; fi
+            pfloor=$((pcached * 9 / 10))
+            if [ "$pfloor" -lt 1 ]; then pfloor=1; fi
           fi
           echo "people.csv row floor: ${pfloor}"
           curl_people() {
@@ -351,23 +356,36 @@ jobs:
     permissions:
       pages: write
       id-token: write
-      contents: read
-      issues: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  # The only job that can open or close issues. It also records a cached publish with an echo
+  # the gate can see: that step is skipped on a fresh publish, and a failed issue write cannot change it.
+  notify:
+    needs: [gate, build, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    outputs:
+      stale: ${{ steps.mark.outputs.stale }}
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      - name: Mark a stale Cricsheet download
+        id: mark
+        if: needs.deploy.result == 'success' && needs.build.outputs.source == 'cache'
+        run: echo "stale=true" >> "$GITHUB_OUTPUT"
 
-      # Close only after Pages has a fresh archive and a fresh registry. A fallback for either
-      # file leaves the issue open so the afternoon cron tries again. The step name is what the gate looks for.
       - name: Note a stale Cricsheet download
-        if: success() && needs.build.outputs.source == 'cache'
+        if: needs.deploy.result == 'success' && needs.build.outputs.source == 'cache'
         continue-on-error: true
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
@@ -379,7 +397,7 @@ jobs:
             });
 
       - name: Clear the nightly failure note
-        if: success() && needs.build.outputs.source == 'fresh'
+        if: needs.deploy.result == 'success' && needs.build.outputs.source == 'fresh'
         continue-on-error: true
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
@@ -387,21 +405,8 @@ jobs:
             const { nightlyIssue } = require('./.github/nightly-issue.cjs');
             await nightlyIssue({ github, context, action: 'close' });
 
-  # Failure alerts only. Build does not have issues: write. A gate failure is included,
-  # which the build and deploy jobs never see because they do not run.
-  notify:
-    needs: [gate, build, deploy]
-    if: always() && (needs.gate.result == 'failure' || needs.build.result == 'failure' || needs.deploy.result == 'failure')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
       - name: Open or update a failure issue
+        if: needs.gate.result == 'failure' || needs.gate.result == 'cancelled' || needs.build.result == 'failure' || needs.build.result == 'cancelled' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           GATE_RESULT: ${{ needs.gate.result }}
@@ -410,8 +415,11 @@ jobs:
         with:
           script: |
             const { nightlyIssue } = require('./.github/nightly-issue.cjs');
-            const failed = ['gate', 'build', 'deploy'].filter((name) => process.env[name.toUpperCase() + '_RESULT'] === 'failure');
+            const stopped = ['gate', 'build', 'deploy'].filter((name) => {
+              const result = process.env[name.toUpperCase() + '_RESULT'];
+              return result === 'failure' || result === 'cancelled';
+            });
             await nightlyIssue({
               github, context, action: 'open',
-              detail: 'The nightly workflow failed (' + failed.join(', ') + '). The live site keeps the last successful deploy.',
+              detail: 'The nightly workflow stopped (' + stopped.join(', ') + '). The live site keeps the last successful deploy.',
             });

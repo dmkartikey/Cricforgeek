@@ -44,6 +44,11 @@ def test_workflow_caches_people_csv_with_the_zip_and_treats_either_fallback_as_s
     # Saved only after the audit step, and only when a fresh file was kept.
     assert text.index("name: Data audit") < text.index("name: Save the last good Cricsheet files")
     assert "steps.cricsheet.outputs.updated == 'true'" in text
-    # Either file from cache makes the run stale for the gate's step check.
+    # Either file from cache makes the run stale. The gate reads an echo, not the issue step.
     assert 'needs.build.outputs.source == \'cache\'' in text
-    assert "Note a stale Cricsheet download" in text
+    assert "Mark a stale Cricsheet download" in text
+    assert 'not in (None, "skipped")' in text
+    assert "pcached * 9 / 10" in text
+    assert text.count("issues: write") == 1
+    assert "nightly-issue.test.cjs" in text
+    assert "needs.gate.result == 'cancelled'" in text
