@@ -34,5 +34,6 @@ def test_accepts_a_real_zip_once_it_clears_the_size_floor(tmp_path):
     with zipfile.ZipFile(good, "w") as z:
         z.writestr("1.json", "{}")
     assert _run(good, "20").returncode == 0
-    # the real floor is 10 MiB; this valid but tiny archive must not pass it
+    # the default floor is 100 MB; this valid but tiny archive must not pass it
+    assert "100000000" in SCRIPT.read_text()
     assert _run(good).returncode != 0

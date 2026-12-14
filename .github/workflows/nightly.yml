@@ -128,7 +128,6 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
-      issues: write
     steps:
       # Actions are pinned to exact commits so a moved tag can't change what runs. Dependabot keeps them current.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -148,9 +147,9 @@ jobs:
         working-directory: pipeline
         run: python -m pytest -q tests
 
-      # Restore looks up the newest content-addressed zip. The primary key never matches on purpose
-      # (it includes this run's id); restore-keys finds cricsheet-good-<hash of the bytes>.
+      # A miss is normal the first time: there is no cached zip yet, and the fresh download carries on.
       - name: Restore the last good Cricsheet zip
+        continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: cricsheet-good
@@ -163,14 +162,22 @@ jobs:
           set -euo pipefail
           mkdir -p cricsheet-good
           fresh=0
+          # 100 MB, or half the cached archive when that is smaller.
+          floor=100000000
+          if [ -f cricsheet-good/all_json.zip ]; then
+            cached=$(wc -c < cricsheet-good/all_json.zip | tr -d ' ')
+            half=$((cached / 2))
+            if [ "$half" -gt 0 ] && [ "$half" -lt "$floor" ]; then floor=$half; fi
+          fi
+          echo "Cricsheet size floor: ${floor} bytes"
           curl_zip() {
-            curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 900 -sS \
+            curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 900 \
               -o all_json.zip https://cricsheet.org/downloads/all_json.zip
           }
           for attempt in 1 2 3; do
             rm -f all_json.zip
             echo "Cricsheet download attempt ${attempt}"
-            if curl_zip && bash pipeline/scripts/validate_cricsheet_zip.sh all_json.zip; then
+            if curl_zip && CRICSHEET_MIN_BYTES="$floor" bash pipeline/scripts/validate_cricsheet_zip.sh all_json.zip; then
               fresh=1
               break
             fi
@@ -182,7 +189,7 @@ jobs:
           if [ "$fresh" -eq 1 ]; then
             cp -f all_json.zip cricsheet-good/all_json.zip
             echo "source=fresh" >> "$GITHUB_OUTPUT"
-          elif [ -f cricsheet-good/all_json.zip ] && bash pipeline/scripts/validate_cricsheet_zip.sh cricsheet-good/all_json.zip; then
+          elif [ -f cricsheet-good/all_json.zip ] && CRICSHEET_MIN_BYTES="$floor" bash pipeline/scripts/validate_cricsheet_zip.sh cricsheet-good/all_json.zip; then
             cp -f cricsheet-good/all_json.zip all_json.zip
             echo "source=cache" >> "$GITHUB_OUTPUT"
             echo "::warning::Using the last Cricsheet zip that passed validation. Not publishing a broken download."
@@ -191,22 +198,10 @@ jobs:
             echo "::error::Cricsheet did not return a valid zip and there is no cached copy. Leaving the last published site in place."
             exit 1
           fi
-          curl -fsSL --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 900 -sS \
+          curl -fsSL --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 900 \
             -o people.csv https://cricsheet.org/register/people.csv
           head -n 1 people.csv | grep -q identifier
           ls -la all_json.zip people.csv
-
-      - name: Note a stale Cricsheet download
-        if: steps.cricsheet.outputs.source == 'cache'
-        continue-on-error: true
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            const { nightlyIssue } = require('./.github/nightly-issue.cjs');
-            await nightlyIssue({
-              github, context, action: 'open',
-              detail: 'The Cricsheet download failed validation (unzip -tq and a minimum size) after 3 attempts. This run continues from the last archive that passed, so a broken download is not published. The numbers stay on that older archive until a later run downloads a valid one and the Pages deploy succeeds.',
-            });
 
       - name: Build stats
         working-directory: pipeline
@@ -302,17 +297,6 @@ jobs:
         with:
           path: web/dist
 
-      - name: Open or update a failure issue
-        if: failure()
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            const { nightlyIssue } = require('./.github/nightly-issue.cjs');
-            await nightlyIssue({
-              github, context, action: 'open',
-              detail: 'The build failed before a fresh archive was published. The live site keeps the last successful deploy.',
-            });
-
   deploy:
     needs: [gate, build]
     if: needs.build.result == 'success'
@@ -334,7 +318,19 @@ jobs:
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
 
       # Close only after Pages has the fresh archive. A cached-zip deploy leaves the issue open
-      # so the afternoon cron tries the download again.
+      # so the afternoon cron tries the download again. The step name is what the gate looks for.
+      - name: Note a stale Cricsheet download
+        if: success() && needs.build.outputs.zip_source == 'cache'
+        continue-on-error: true
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { nightlyIssue } = require('./.github/nightly-issue.cjs');
+            await nightlyIssue({
+              github, context, action: 'open',
+              detail: 'The Cricsheet download failed validation (unzip -tq and the size floor) after 3 attempts. This run published from the last archive that passed, so a broken download was not deployed. The numbers stay on that older archive until a later run downloads a valid one and deploys it.',
+            });
+
       - name: Clear the nightly failure note
         if: success() && needs.build.outputs.zip_source == 'fresh'
         continue-on-error: true
@@ -344,13 +340,31 @@ jobs:
             const { nightlyIssue } = require('./.github/nightly-issue.cjs');
             await nightlyIssue({ github, context, action: 'close' });
 
+  # Failure alerts only. Build does not have issues: write. A gate failure is included,
+  # which the build and deploy jobs never see because they do not run.
+  notify:
+    needs: [gate, build, deploy]
+    if: always() && (needs.gate.result == 'failure' || needs.build.result == 'failure' || needs.deploy.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
       - name: Open or update a failure issue
-        if: failure()
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          GATE_RESULT: ${{ needs.gate.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
         with:
           script: |
             const { nightlyIssue } = require('./.github/nightly-issue.cjs');
+            const failed = ['gate', 'build', 'deploy'].filter((name) => process.env[name.toUpperCase() + '_RESULT'] === 'failure');
             await nightlyIssue({
               github, context, action: 'open',
-              detail: 'The site was built, but the GitHub Pages deploy failed. The live site keeps the last successful deploy.',
+              detail: 'The nightly workflow failed (' + failed.join(', ') + '). The live site keeps the last successful deploy.',
             });
