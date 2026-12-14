@@ -919,6 +919,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .nat-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 10px 12px; align-items: center;
   padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); transition: border-color .15s; }
 .nat-card:hover { border-color: var(--accent); color: inherit; }
+.nat-card.absent { cursor: default; }
+.nat-card.absent:hover { border-color: var(--line); }
+.nat-card.absent .m { white-space: normal; }
 .nat-card .nat-main { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .nat-card .t { font-family: var(--display); font-weight: 600; font-size: 17px; line-height: 1.2; }
 .nat-card .m { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

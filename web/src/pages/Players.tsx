@@ -13,6 +13,7 @@ import { ViewBar } from '../components/ViewBar';
 import { useFullName } from '../lib/names';
 
 // search.json players: [id, name, register name, gender, main team, from, to, matches, formats, full names]
+// The main team is chosen in the pipeline and skips composite sides (ICC World XI and the like).
 type Row = PlayerRow;
 type BoardRow = [string, string, number, { b?: number; r?: number; w?: number; o?: number; imp?: number; t?: string }];
 const FAM_SHORT: Record<string, string> = { TEST: 'Test', FC: 'FC', ODI: 'ODI', LA: 'List A', T20: 'T20', HUN: '100', MD: 'MD' };
@@ -157,7 +158,9 @@ export default function Players() {
           {team && <button type="button" className="chip" aria-pressed="true" onClick={() => pickTeam(team)}>{team} ×</button>}
           <span style={{ marginLeft: 'auto' }}><Seg label="View" value={view} onChange={setView} options={[['grid', 'Cards'], ['table', 'Table']]} /></span>
         </>}>
-        {!data ? <Loader text="Loading players" /> : !rows.length ? <div className="empty">No players match. Try fewer letters, or switch Active to “Ever”.</div>
+        {!data ? <Loader text="Loading players" /> : !rows.length ? <div className="empty">{team === 'Afghanistan'
+          ? 'Cricsheet withholds Afghanistan matches, so nobody is filed under Afghanistan, and opponents are missing those games too. A player who also played league cricket is listed under that side.'
+          : 'No players match. Try fewer letters, or switch Active to “Ever”.'}</div>
           : view === 'grid' ? (
             <div className="ptile-wrap">
               <div className="ptile-grid">{rows.slice(0, shown).map((p) => <Tile key={p[0]} p={p} fmt={s.fmt} />)}</div>

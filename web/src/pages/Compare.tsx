@@ -13,6 +13,7 @@ import { PitchMap } from '../components/PitchMap';
 import { eraBaseline } from '../lib/geek';
 import { ViewBar } from '../components/ViewBar';
 import { useFullName } from '../lib/names';
+import { preferredTeam } from '../lib/side';
 
 type P = any;
 
@@ -185,7 +186,7 @@ export default function Compare() {
             <div key={id} className="cmp-slot fade-in" style={{ ['--c' as string]: SERIES[i] }}>
               <button type="button" className="icon-btn x" aria-label="Remove" onClick={() => setIds(ids.filter((x) => x !== id))}>×</button>
               <Link className="t" to={`/player/${id}`}>{p ? displayName(id, p.name) : '…'}</Link>
-              <span className="muted" style={{ fontSize: 12 }}>{p?.teams?.[0]?.[0] ?? ''}</span>
+              <span className="muted" style={{ fontSize: 12 }}>{preferredTeam(p?.teams)}</span>
               <span className="mono" style={{ fontSize: 12 }}>{sm ? (role === 'bat' ? `${n0(sm.r)} runs · ${n0(sm.b)} balls` : `${n0(sm.w)} wkts · ${n0(sm.b)} balls`) : p ? `No ${FAM_LABEL[s.fmt]} ${role === 'bat' ? 'batting' : 'bowling'}` : ''}</span>
             </div>
           );

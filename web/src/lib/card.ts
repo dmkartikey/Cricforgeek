@@ -3,6 +3,7 @@
 import { FULL_MEMBERS } from './winline';
 import { teamColour } from './teamflags';
 import { initials } from './fmt';
+import { isCompositeSide } from './side';
 
 // [label, value, percentile, glossary key for the tooltip]
 type Meter = [string, string, number, string?];
@@ -47,8 +48,10 @@ export function buildCard(p: any, fk: string, credit: string, photo: string | nu
   const gender = fk.split('-')[1];
   const role: CardData['role'] = pc.bat && pc.bowl ? 'all' : pc.bowl ? 'bowl' : 'bat';
   const teams = (p.teams ?? []).filter((t: any) => t[1] === gender).sort((a: any, b: any) => b[4] - a[4]);
-  const nat = teams.find((t: any) => FULL_MEMBERS.has(String(t[0]).replace(/\s+Women$/i, '')));
-  const club = teams.find((t: any) => t !== nat);
+  const real = teams.filter((t: any) => !isCompositeSide(String(t[0])));
+  const pool = real.length ? real : teams;
+  const nat = pool.find((t: any) => FULL_MEMBERS.has(String(t[0]).replace(/\s+Women$/i, '')));
+  const club = pool.find((t: any) => t !== nat);
   const team = [nat, club].filter(Boolean).slice(0, 2).map((t: any) => shortTeam(t[0])).join(' · ') || shortTeam(teams[0]?.[0] ?? '');
   const years = (p.teams ?? []).flatMap((t: any) => [+t[2], +t[3]]).filter(Number.isFinite);
   const bowlStyle = BOWL_STYLE[p.bowl] ?? 'Bowler';
@@ -57,7 +60,7 @@ export function buildCard(p: any, fk: string, credit: string, photo: string | nu
   const d: CardData = {
     key: p.id, id: p.id, name: p.name, full: p.full && p.full !== p.name ? p.full : p.name, fmt: `${gender === 'female' ? "Women's" : "Men's"} ${fk.split('-')[0] === 'TEST' ? 'Tests' : fk.split('-')[0]}`,
     role, roleText, team, span: years.length ? `${Math.min(...years)}–${Math.max(...years)}` : '', credit, photo, trio: [], rating: 0,
-    initials: initials(p.full && p.full !== p.name ? p.full : p.name), colour: teamColour(String((nat ?? teams[0])?.[0] ?? p.name)),
+    initials: initials(p.full && p.full !== p.name ? p.full : p.name), colour: teamColour(String((nat ?? club ?? pool[0])?.[0] ?? p.name)),
   };
   const phaseName = ['POWERPLAY', 'MIDDLE', 'DEATH'];
   if (pc.bat && s.bat?.b) {

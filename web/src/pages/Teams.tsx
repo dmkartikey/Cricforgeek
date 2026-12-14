@@ -51,9 +51,12 @@ export default function Teams() {
 
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loader text="Loading teams" />;
+  const hasAfg = (data ?? []).some((t) => t[2] === s.gender && strip(t[1]) === 'Afghanistan');
+  // Men's view only. Cricsheet withholds Afghanistan's matches, so the side is not in the index.
+  const wantAfg = s.gender === 'male' && !hasAfg && (!q || 'afghanistan'.includes(q.toLowerCase()));
   const fmtLabel = FAM_LABEL[s.fmt];
   const domCount = leagues.reduce((a, g) => a + g.teams.length, 0);
-  const showIntl = show !== 'dom' && full.length + assoc.length > 0;
+  const showIntl = show !== 'dom' && (full.length + assoc.length > 0 || wantAfg);
   const showDom = show !== 'intl' && domCount > 0;
 
   const rec = (t: Row) => t[3][s.fmt];
@@ -92,7 +95,8 @@ export default function Teams() {
           <div className="eyebrow">Directory · {fmtLabel} · {s.gender === 'male' ? 'Men' : 'Women'}</div>
           <h1>Teams</h1>
           <p className="lede">{n0(rows.length)} teams with at least {min} {fmtLabel} matches: national sides first, then every domestic and franchise team grouped by its league.
-            Win % counts every match played, including draws and no results.</p>
+            Win % counts every match played, including draws and no results.
+            {wantAfg ? ' Afghanistan is a full member, but Cricsheet withholds their matches, so this side is listed without a record and every opponent is missing those games.' : ''}</p>
         </div>
       </section>
       <ViewBar />
@@ -101,15 +105,26 @@ export default function Teams() {
         <Mini label="Sort" value={sort} onChange={setSort} options={[['p', 'Most played'], ['wp', 'Win %']]} />
         <Mini label="Min matches" value={min} onChange={setMin} options={[['5', '5'], ['25', '25'], ['100', '100']]} />
       </>}>
-        <Chips label="Show" value={show} onChange={setShow} options={[['all', 'All teams'], ['intl', `National sides (${full.length + assoc.length})`], ['dom', `Domestic & franchise (${domCount})`]]} />
+        <Chips label="Show" value={show} onChange={setShow} options={[['all', 'All teams'], ['intl', `National sides (${full.length + assoc.length + (wantAfg ? 1 : 0)})`], ['dom', `Domestic & franchise (${domCount})`]]} />
       </Panel>
 
       {showIntl && (
         <section className="stack" style={{ gap: 14 }}>
           <div className="team-sec-h"><h2>National sides</h2><span className="muted">{fmtLabel} · flag shows the country</span></div>
-          {full.length > 0 && (<>
+          {(full.length > 0 || wantAfg) && (<>
             <h3>Full members</h3>
-            <div className="nat-grid stagger">{full.map((t) => <FullCard key={t[0]} t={t} />)}</div>
+            <div className="nat-grid stagger">
+              {full.map((t) => <FullCard key={t[0]} t={t} />)}
+              {wantAfg && (
+                <div className="nat-card absent">
+                  <TeamMark name="Afghanistan" size={30} />
+                  <span className="nat-main">
+                    <span className="t">Afghanistan</span>
+                    <span className="m">Full member. Cricsheet has no matches for this side, so there is no team page.</span>
+                  </span>
+                </div>
+              )}
+            </div>
           </>)}
           {assoc.length > 0 && (<>
             <h3>Associate members and others</h3>
