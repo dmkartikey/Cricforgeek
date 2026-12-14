@@ -2,7 +2,15 @@ name: Nightly data build & deploy
 
 on:
   schedule:
-    - cron: "17 2 * * *"   # every day at 02:17 UTC (07:47 IST)
+    # GitHub starts a scheduled run when a runner is free, often hours after this minute,
+    # and sometimes skips the day (2 Dec 2026 had no run; starts have landed anywhere from
+    # 06:01 to 23:43 IST against the 07:47 IST request). The second cron is the backup.
+    # The gate skips the second cron only when a fresh archive and player registry were
+    # already published today (UTC). A success that used a cached zip or people.csv leaves
+    # the nightly-failure issue open, and the afternoon run builds again. A Worker cron could also call workflow_dispatch if both
+    # of these are missed. That needs a GitHub token in the Worker, which is not added here.
+    - cron: "17 2 * * *"    # 02:17 UTC (07:47 IST)
+    - cron: "17 14 * * *"   # 14:17 UTC (19:47 IST). Skipped only after a fresh zip and registry today.
   push:
     branches: [main]
   workflow_dispatch:
@@ -15,7 +23,110 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A push or a manual run always builds. A scheduled run skips only when today's success
+  # published a fresh archive and a fresh player registry. Any error reading GitHub (and an
+  # open nightly-failure issue, or a success that fell back to a cached zip or people.csv)
+  # builds anyway.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: read
+    outputs:
+      proceed: ${{ steps.check.outputs.proceed }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # Fail open: a curl or parse error must not skip the build.
+          proceed=true
+          reason="Building."
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            reason="Not a scheduled run. Building."
+          else
+            today=$(date -u +%F)
+            hdr=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
+            code=$(curl -sS --connect-timeout 30 --max-time 60 -o /tmp/issues.json -w "%{http_code}" \
+              "${hdr[@]}" "https://api.github.com/repos/${REPO}/issues?state=open&labels=nightly-failure&per_page=20" || echo "err")
+            open=no
+            if [ "$code" = "200" ]; then
+              open=$(python3 -c '
+          import json
+          data=json.load(open("/tmp/issues.json"))
+          items=data if isinstance(data, list) else []
+          print("yes" if any(i and not i.get("pull_request") for i in items) else "no")
+          ' || echo "err")
+            elif [ "$code" = "404" ]; then
+              open=no
+            else
+              open=err
+            fi
+            if [ "$open" = "err" ]; then
+              reason="Could not read the nightly-failure issue. Building."
+            elif [ "$open" = "yes" ]; then
+              reason="The nightly-failure issue is still open, so a cached or failed publish can be retried. Building."
+            else
+              rcode=$(curl -sS --connect-timeout 30 --max-time 60 -o /tmp/runs.json -w "%{http_code}" \
+                "${hdr[@]}" "https://api.github.com/repos/${REPO}/actions/workflows/nightly.yml/runs?status=success&per_page=10" || echo "err")
+              if [ "$rcode" != "200" ]; then
+                reason="Could not read workflow runs. Building."
+              else
+                decision=$(GH_TOKEN="$GH_TOKEN" REPO="$REPO" TODAY="$today" RUN_ID="$RUN_ID" python3 - << 'PY' || echo "open"
+          import json, os, urllib.request
+          today, me = os.environ["TODAY"], int(os.environ["RUN_ID"])
+          repo, token = os.environ["REPO"], os.environ["GH_TOKEN"]
+          runs = json.load(open("/tmp/runs.json")).get("workflow_runs", [])
+          for r in runs:
+              if r.get("id") == me or r.get("conclusion") != "success":
+                  continue
+              if str(r.get("updated_at", ""))[:10] != today:
+                  continue
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/actions/runs/{r['id']}/jobs?per_page=20",
+                  headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "cricforgeek-nightly"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      jobs = json.load(resp).get("jobs", [])
+              except Exception:
+                  print("open")
+                  raise SystemExit
+              # Plain echo, run only for a cached publish. Anything but skipped means the run was stale,
+              # including when the issue comment itself failed.
+              used = any(step.get("name") == "Mark a stale Cricsheet download" and step.get("conclusion") not in (None, "skipped")
+                         for job in jobs for step in (job.get("steps") or []))
+              print("cache" if used else "fresh")
+              raise SystemExit
+          print("none")
+          PY
+          )
+                case "$decision" in
+                  fresh)
+                    proceed=false
+                    reason="A fresh archive was already published on ${today} UTC. This scheduled run will not build again."
+                    ;;
+                  cache)
+                    reason="Today's success used a cached Cricsheet file. Building again."
+                    ;;
+                  *)
+                    reason="No fresh publish yet today (${decision}). Building."
+                    ;;
+                esac
+              fi
+            fi
+          fi
+          echo "$reason"
+          echo "proceed=${proceed}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    outputs:
+      source: ${{ steps.cricsheet.outputs.source }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -25,6 +136,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: Test the nightly issue helper
+        run: node .github/nightly-issue.test.cjs
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -39,10 +153,106 @@ jobs:
         working-directory: pipeline
         run: python -m pytest -q tests
 
+      # A miss is normal the first time: there is no cached zip or people.csv yet, and the fresh download carries on.
+      - name: Restore the last good Cricsheet files
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cricsheet-good
+          key: cricsheet-restore-${{ github.run_id }}
+          restore-keys: cricsheet-good-
+
       - name: Download Cricsheet data
+        id: cricsheet
         run: |
-          curl -fsSL --retry 4 -o all_json.zip https://cricsheet.org/downloads/all_json.zip
-          curl -fsSL --retry 4 -o people.csv https://cricsheet.org/register/people.csv
+          set -euo pipefail
+          mkdir -p cricsheet-good
+          fresh=0
+          # 100 MB, or half the cached archive when that is smaller.
+          floor=100000000
+          if [ -f cricsheet-good/all_json.zip ]; then
+            cached=$(wc -c < cricsheet-good/all_json.zip | tr -d ' ')
+            half=$((cached / 2))
+            if [ "$half" -gt 0 ] && [ "$half" -lt "$floor" ]; then floor=$half; fi
+          fi
+          echo "Cricsheet size floor: ${floor} bytes"
+          curl_zip() {
+            curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 900 \
+              -o all_json.zip https://cricsheet.org/downloads/all_json.zip
+          }
+          for attempt in 1 2 3; do
+            rm -f all_json.zip
+            echo "Cricsheet download attempt ${attempt}"
+            if curl_zip && CRICSHEET_MIN_BYTES="$floor" bash pipeline/scripts/validate_cricsheet_zip.sh all_json.zip; then
+              fresh=1
+              break
+            fi
+            echo "::warning::Cricsheet download failed validation (attempt ${attempt})."
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          if [ "$fresh" -eq 1 ]; then
+            cp -f all_json.zip cricsheet-good/all_json.zip
+            zip_from=fresh
+          elif [ -f cricsheet-good/all_json.zip ] && CRICSHEET_MIN_BYTES="$floor" bash pipeline/scripts/validate_cricsheet_zip.sh cricsheet-good/all_json.zip; then
+            cp -f cricsheet-good/all_json.zip all_json.zip
+            zip_from=cache
+            echo "::warning::Using the last Cricsheet zip that passed validation. Not publishing a broken download."
+          else
+            echo "source=none" >> "$GITHUB_OUTPUT"
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Cricsheet did not return a valid zip and there is no cached copy. Leaving the last published site in place."
+            exit 1
+          fi
+          # 10,000 data rows when there is no cache. With a cache, about 90% of that file's rows.
+          people_from=none
+          pfloor=10000
+          if [ -f cricsheet-good/people.csv ]; then
+            pcached=$(awk 'NR>1 && $0 !~ /^[[:space:]]*$/ { n++ } END { print n+0 }' cricsheet-good/people.csv)
+            pfloor=$((pcached * 9 / 10))
+            if [ "$pfloor" -lt 1 ]; then pfloor=1; fi
+          fi
+          echo "people.csv row floor: ${pfloor}"
+          curl_people() {
+            curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 900 \
+              -o people.csv https://cricsheet.org/register/people.csv
+          }
+          for attempt in 1 2 3; do
+            rm -f people.csv
+            echo "people.csv download attempt ${attempt}"
+            if curl_people && PEOPLE_MIN_ROWS="$pfloor" bash pipeline/scripts/validate_people_csv.sh people.csv; then
+              people_from=fresh
+              break
+            fi
+            echo "::warning::people.csv failed validation (attempt ${attempt})."
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          if [ "$people_from" = "fresh" ]; then
+            cp -f people.csv cricsheet-good/people.csv
+          elif [ -f cricsheet-good/people.csv ] && PEOPLE_MIN_ROWS="$pfloor" bash pipeline/scripts/validate_people_csv.sh cricsheet-good/people.csv; then
+            cp -f cricsheet-good/people.csv people.csv
+            people_from=cache
+            echo "::warning::Using the last people.csv that passed validation. Not publishing a broken download."
+          else
+            echo "source=none" >> "$GITHUB_OUTPUT"
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Cricsheet did not return a valid player registry and there is no cached copy. Leaving the last published site in place."
+            exit 1
+          fi
+          # A fallback for either file is a stale run. The gate looks for the deploy step that records it.
+          if [ "$zip_from" = "fresh" ] && [ "$people_from" = "fresh" ]; then
+            echo "source=fresh" >> "$GITHUB_OUTPUT"
+          else
+            echo "source=cache" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$zip_from" = "fresh" ] || [ "$people_from" = "fresh" ]; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+          fi
           ls -la all_json.zip people.csv
 
       - name: Build stats
@@ -73,6 +283,17 @@ jobs:
           grep "^sanity" sanity.log | sed 's/^/::notice::/'
           grep "^  " sanity.log | head -n 12 | cut -c1-400 | sed 's/^ */::notice::example /' || true
           python -c "import json,sys; a=json.load(open('web/public/data/audit.json')); sys.exit(0 if a['ok'] else 1)" || echo "::warning::data audit found mismatches: $(tail -n +2 audit.log | head -n 5 | tr '\n' ' ')"
+
+      # Only a zip and registry the pipeline and the audit step got through are worth keeping.
+      # The key covers both files, so a new registry is stored with the zip it was built against.
+      # Saving a key that already exists fails; that is the "already cached" case, and it must not fail the job.
+      - name: Save the last good Cricsheet files
+        if: success() && steps.cricsheet.outputs.updated == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cricsheet-good
+          key: cricsheet-good-${{ hashFiles('cricsheet-good/all_json.zip', 'cricsheet-good/people.csv') }}
 
       # Player-card photos: free-licence Wikimedia images for top-team players, cut out once and cached between runs.
       - name: Restore photo cache
@@ -130,7 +351,8 @@ jobs:
           path: web/dist
 
   deploy:
-    needs: build
+    needs: [gate, build]
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -141,3 +363,64 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  # The only job that can open or close issues. It also records a cached publish with an echo
+  # the gate can see: that step is skipped on a fresh publish, and a failed issue write cannot change it.
+  notify:
+    needs: [gate, build, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    outputs:
+      stale: ${{ steps.mark.outputs.stale }}
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Mark a stale Cricsheet download
+        id: mark
+        if: needs.deploy.result == 'success' && needs.build.outputs.source == 'cache'
+        run: echo "stale=true" >> "$GITHUB_OUTPUT"
+
+      - name: Note a stale Cricsheet download
+        if: needs.deploy.result == 'success' && needs.build.outputs.source == 'cache'
+        continue-on-error: true
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { nightlyIssue } = require('./.github/nightly-issue.cjs');
+            await nightlyIssue({
+              github, context, action: 'open',
+              detail: 'The Cricsheet download failed validation after 3 attempts (the match archive, the player registry, or both). This run published from the last copy that passed, so a broken download was not deployed. The numbers stay on that older copy until a later run downloads valid files and deploys them.',
+            });
+
+      - name: Clear the nightly failure note
+        if: needs.deploy.result == 'success' && needs.build.outputs.source == 'fresh'
+        continue-on-error: true
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { nightlyIssue } = require('./.github/nightly-issue.cjs');
+            await nightlyIssue({ github, context, action: 'close' });
+
+      - name: Open or update a failure issue
+        if: needs.gate.result == 'failure' || needs.gate.result == 'cancelled' || needs.build.result == 'failure' || needs.build.result == 'cancelled' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          GATE_RESULT: ${{ needs.gate.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+        with:
+          script: |
+            const { nightlyIssue } = require('./.github/nightly-issue.cjs');
+            const stopped = ['gate', 'build', 'deploy'].filter((name) => {
+              const result = process.env[name.toUpperCase() + '_RESULT'];
+              return result === 'failure' || result === 'cancelled';
+            });
+            await nightlyIssue({
+              github, context, action: 'open',
+              detail: 'The nightly workflow stopped (' + stopped.join(', ') + '). The live site keeps the last successful deploy.',
+            });
