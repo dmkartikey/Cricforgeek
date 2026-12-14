@@ -31,7 +31,7 @@ function cmp(a: Card, b: Card, s: Stat) {
 
 function GameCard({ c, photo, hidden, pick, chosen, result, fmt }: { c: Card; photo?: boolean; hidden?: boolean; pick?: (s: Stat) => void; chosen?: Stat | null; result?: number; fmt: string }) {
   const fullName = useFullName();
-  if (hidden) return <div className="gcard back" aria-label="Opponent's card, face down"><span className="gc-ball" /><b>cricforgeek</b></div>;
+  if (hidden) return <div className="gcard back" role="img" aria-label="Opponent's card, face down"><span className="gc-ball" /><b>cricforgeek</b></div>;
   return (
     <div className={`gcard${result === 1 ? ' won' : result === -1 ? ' lost' : ''}`}>
       <div className="gc-top">

@@ -127,8 +127,8 @@ export default function Match() {
           })}
         </div>
         <div className="card fade-in" key={sel}>
-          <div className="card-sec sc-scroll">
-            <h3>Batting</h3>
+          <div className="card-sec sc-scroll" role="region" aria-labelledby="sc-batting">
+            <h2 className="kicker" id="sc-batting">Batting</h2>
             <table className="sc">
               <thead><tr>
                 <th scope="col">Batter</th><th scope="col" className="left hide-sm">Dismissal</th><th scope="col">R</th><th scope="col">B</th>
@@ -161,15 +161,15 @@ export default function Match() {
 
           {fow.length > 0 && (
             <div className="card-sec">
-              <h3>Fall of wickets</h3>
+              <h2 className="kicker">Fall of wickets</h2>
               <div className="fow">
                 {fow.map((f: any) => <span key={f[1]}><b>{f[1]}-{f[2]}</b>{f[4] ? nm(f[4]) : ''}, {overs(f[3], bpo)} ov</span>)}
               </div>
             </div>
           )}
 
-          <div className="card-sec sc-scroll">
-            <h3>Bowling</h3>
+          <div className="card-sec sc-scroll" role="region" aria-labelledby="sc-bowling">
+            <h2 className="kicker" id="sc-bowling">Bowling</h2>
             <table className="sc">
               <thead><tr>
                 <th scope="col">Bowler</th><th scope="col">O</th><th scope="col">M</th><th scope="col">R</th><th scope="col">W</th><th scope="col">Econ</th>
@@ -194,7 +194,7 @@ export default function Match() {
 
           {ps.length > 0 && (
             <div className="card-sec">
-              <h3>Partnerships</h3>
+              <h2 className="kicker">Partnerships</h2>
               <div style={{ paddingBottom: 10 }}>
                 {ps.map((p: any) => {
                   const [r1, r2] = [p[5] ?? 0, p[8] ?? 0];

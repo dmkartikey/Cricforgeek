@@ -6,7 +6,7 @@ import type { CardData } from '../lib/card';
 import { bat, bowl, batSplit, bowlSplit } from '../lib/stats';
 import { d1, d2, initials, n0, overs, pct, plus, signed, dateShort } from '../lib/fmt';
 import { BGRP, famKeyLabel, INN, LEV, MULTI, PHASES, POS, STYLE } from '../lib/labels';
-import { ErrorBox, InfoTip, Legend, Loader, Mini, MiniSearch, MiniSelect, Panel, Seg, Tiles } from '../components/ui';
+import { ErrorBox, InfoTip, Legend, Loader, Mini, MiniSearch, MiniSelect, Panel, Seg, Tiles, onRovingTabKey } from '../components/ui';
 import { FormatStrip, OverallView } from '../components/PlayerOverview';
 import { CoverageNote, FreshLine, HomeAway, HowOut, kindsText, MilestoneChips, RollingForm } from '../components/PlayerGeek';
 import { conversion, GLOSSARY } from '../lib/geek';
@@ -39,7 +39,7 @@ function StatBand({ hero, groups, metrics, onDrill, plate }: { plate: string; he
     <div className="band-groups">
       {groups.map((g) => (
         <div key={g.t} className="band-group">
-          <h3>{g.t}</h3>
+          <h2 className="kicker">{g.t}</h2>
           {g.items.map((it) => <div key={it.l} className={it.tip ? 'kv-tip' : undefined}>{val(it)}{it.tip && <InfoTip text={it.tip} label={`What is ${it.l}?`} />}</div>)}
         </div>
       ))}
@@ -150,9 +150,9 @@ export default function Player() {
       <FormatStrip p={p} fks={fks} fk={fk} setFk={setFk} />
       {all ? <OverallView p={p} fks={fks} setFk={setFk} /> : (
         <>
-          <div className="ptabs" role="tablist" aria-label="Sections">
-            <div className="ptabs-list">
-              {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+          <div className="ptabs">
+            <div className="ptabs-list" role="tablist" aria-label="Sections" onKeyDown={(e) => onRovingTabKey(e, tabs.map((t) => t[0]), tab, setTab)}>
+              {tabs.map(([k, l]) => <button key={k} type="button" role="tab" data-tab={k} tabIndex={tab === k ? 0 : -1} aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
             </div>
             {hasBat && hasBowl && <Seg label="Discipline" value={r} onChange={setRole} options={[['bat', 'Batting'], ['bowl', 'Bowling']]} />}
           </div>
@@ -637,7 +637,7 @@ function FormStrip({ rows, careerAvg, careerSr }: { rows: any[]; careerAvg: numb
   return (
     <Panel title="Current form" sub={`Last ${last.length} innings in this format, newest on the right. Taller = more runs; * = not out.`}>
       <div className="form-strip">
-        <div className="form-bars" aria-label="Runs in recent innings">
+        <div className="form-bars" role="group" aria-label="Runs in recent innings">
           {last.map((x, i) => (
             <Link key={`${x[8]}-${i}`} to={`/match/${x[8]}`} className={`form-bar${x[3] >= 50 ? ' big' : ''}`} title={`${dateShort(x[0])} v ${x[2]}: ${x[3]}${x[5] ? '' : '*'} (${x[4]})`}
               style={{ ['--h' as any]: `${Math.max(6, (x[3] / max) * 100)}%`, animationDelay: `${i * 50}ms` }}>

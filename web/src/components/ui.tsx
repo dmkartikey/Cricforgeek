@@ -1,5 +1,5 @@
 import { badgeColour, flagCode, flagUrl, monogram } from '../lib/teamflags';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKey } from 'react';
 import { Link } from 'react-router-dom';
 import { PREVIEW } from '../lib/data';
 import { addPin, isPinned, Pin, removePin, useBoards } from '../lib/pins';
@@ -8,17 +8,35 @@ import { useFullName } from '../lib/names';
 
 type PinSpec = Omit<Pin, 'at'> | null | undefined;
 
+/** Id of the panel's heading, so a table region inside it can take that name. */
+export const PanelHeading = createContext<string | undefined>(undefined);
+
+/** A sideways-scrolling block. `scroll` is for a region whose contents cannot be tabbed to. */
+export function Region({ children, className = 'tbl-wrap', name, scroll = false }: {
+  children: ReactNode; className?: string; name?: string; scroll?: boolean;
+}) {
+  const fromPanel = useContext(PanelHeading);
+  return (
+    <div className={className} role="region" aria-label={name} aria-labelledby={name ? undefined : fromPanel}
+      tabIndex={scroll ? 0 : undefined}>
+      {children}
+    </div>
+  );
+}
+
 export function Panel({ title, sub, right, children, flush, className = '', eyebrow, tools, foot, pin, id }: {
   title?: ReactNode; sub?: ReactNode; right?: ReactNode; children?: ReactNode; flush?: boolean; className?: string;
   eyebrow?: ReactNode; tools?: ReactNode; foot?: ReactNode; pin?: PinSpec; id?: string;
 }) {
+  const headingId = useId();
   return (
+    <PanelHeading.Provider value={title ? headingId : undefined}>
     <section id={id} className={`panel fade-in ${flush ? 'flush' : ''} ${className}`}>
       {(title || right || eyebrow || pin) && (
         <div className="panel-head">
           <div className="panel-title">
             {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-            {title && <h2>{title}</h2>}
+            {title && <h2 id={headingId}>{title}</h2>}
             {sub && <div className="sub">{sub}</div>}
           </div>
           {(right || pin) && <div className="panel-actions">{right}{pin && <PinButton pin={pin} />}</div>}
@@ -28,6 +46,7 @@ export function Panel({ title, sub, right, children, flush, className = '', eyeb
       {children}
       {foot && <div className="panel-foot">{foot}</div>}
     </section>
+    </PanelHeading.Provider>
   );
 }
 
@@ -112,7 +131,7 @@ export function CountUp({ value, format, duration = 800 }: { value: number; form
 // Scoreboard-style flip: each character drops in, staggered left to right
 export function Flip({ text }: { text: string }) {
   return (
-    <span className="flip" aria-label={text} key={text}>
+    <span className="flip" role="img" aria-label={text} key={text}>
       {text.split('').map((c, i) => <span key={i} className="fd" aria-hidden="true" style={{ animationDelay: `${i * 45}ms` }}>{c}</span>)}
     </span>
   );
@@ -293,15 +312,37 @@ export function Lollipop({ rows, fmt }: { rows: { id: string; name: string; meta
 
 // ---------- side drawer ----------
 export function Drawer({ title, sub, onClose, children }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode }) {
+  const panel = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+    const root = panel.current;
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = () => root
+      ? [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      : [];
+    const list = focusable();
+    (list[0] ?? root)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { onCloseRef.current(); return; }
+      if (e.key !== 'Tab' || !root) return;
+      const items = focusable();
+      if (!items.length) { e.preventDefault(); root.focus(); return; }
+      const first = items[0], last = items[items.length - 1];
+      const inside = root.contains(document.activeElement);
+      if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (back?.isConnected) back.focus();
+    };
+  }, []);
   return (
     <>
       <div className="drawer-scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Breakdown'}>
+      <aside ref={panel} className="drawer" role="dialog" aria-modal="true" tabIndex={-1} aria-label={typeof title === 'string' ? title : 'Breakdown'}>
         <div className="drawer-head">
           <div className="stack" style={{ gap: 4 }}><h2>{title}</h2>{sub && <div className="sub">{sub}</div>}</div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
@@ -325,6 +366,23 @@ export function SectionHead({ title, sub, right, id }: { title: ReactNode; sub?:
 }
 
 export const nz = (v: unknown, d = 0) => (ok(v) ? v : d);
+
+/** Left/Right/Home/End move the selected tab and leave only that tab in the tab order. */
+export function onRovingTabKey<K extends string>(e: ReactKey<HTMLElement>, keys: K[], current: K, set: (k: K) => void) {
+  const i = Math.max(0, keys.indexOf(current));
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (i + 1) % keys.length;
+  else if (e.key === 'ArrowLeft') next = (i - 1 + keys.length) % keys.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = keys.length - 1;
+  if (next < 0 || !keys.length) return;
+  const k = keys[next];
+  if (k == null) return;
+  e.preventDefault();
+  set(k);
+  const list = e.currentTarget;
+  requestAnimationFrame(() => list.querySelector<HTMLElement>(`[data-tab="${k.replace(/"/g, '')}"]`)?.focus());
+}
 
 // A tab row that scrolls sideways when it doesn't fit, with a fade and an arrow so hidden tabs are discoverable.
 export function ScrollTabs({ children, style }: { children: ReactNode; style?: React.CSSProperties }) {

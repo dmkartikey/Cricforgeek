@@ -54,7 +54,7 @@ function Rail({ title, sub, rows, stat, to, names }: { title: string; sub: strin
   return (
     <section className="rail fade-in">
       <div className="rail-head"><div><h2>{title}</h2><p>{sub}</p></div>{to && <Link className="link" to={to}>Full leaderboard →</Link>}</div>
-      <div className="rail-row">
+      <div className="rail-row" role="region" aria-label={title}>
         {rows.slice(0, 12).map((r, i) => {
           const [big, small] = stat(r);
           const team = r[3]?.t ?? '';
