@@ -6,7 +6,7 @@ import type { CardData } from '../lib/card';
 import { bat, bowl, batSplit, bowlSplit } from '../lib/stats';
 import { d1, d2, initials, n0, overs, pct, plus, signed, dateShort } from '../lib/fmt';
 import { BGRP, famKeyLabel, INN, LEV, MULTI, PHASES, POS, STYLE } from '../lib/labels';
-import { ErrorBox, InfoTip, Legend, Loader, Mini, MiniSearch, MiniSelect, Panel, Seg, Tiles } from '../components/ui';
+import { ErrorBox, InfoTip, Legend, Loader, Mini, MiniSearch, MiniSelect, Panel, Seg, Tiles, onRovingTabKey } from '../components/ui';
 import { FormatStrip, OverallView } from '../components/PlayerOverview';
 import { CoverageNote, FreshLine, HomeAway, HowOut, kindsText, MilestoneChips, RollingForm } from '../components/PlayerGeek';
 import { conversion, GLOSSARY } from '../lib/geek';
@@ -151,8 +151,8 @@ export default function Player() {
       {all ? <OverallView p={p} fks={fks} setFk={setFk} /> : (
         <>
           <div className="ptabs">
-            <div className="ptabs-list" role="tablist" aria-label="Sections">
-              {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+            <div className="ptabs-list" role="tablist" aria-label="Sections" onKeyDown={(e) => onRovingTabKey(e, tabs.map((t) => t[0]), tab, setTab)}>
+              {tabs.map(([k, l]) => <button key={k} type="button" role="tab" data-tab={k} tabIndex={tab === k ? 0 : -1} aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
             </div>
             {hasBat && hasBowl && <Seg label="Discipline" value={r} onChange={setRole} options={[['bat', 'Batting'], ['bowl', 'Bowling']]} />}
           </div>

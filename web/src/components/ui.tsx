@@ -1,5 +1,5 @@
 import { badgeColour, flagCode, flagUrl, monogram } from '../lib/teamflags';
-import { ReactNode, createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import { ReactNode, createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKey } from 'react';
 import { Link } from 'react-router-dom';
 import { PREVIEW } from '../lib/data';
 import { addPin, isPinned, Pin, removePin, useBoards } from '../lib/pins';
@@ -344,6 +344,23 @@ export function SectionHead({ title, sub, right, id }: { title: ReactNode; sub?:
 }
 
 export const nz = (v: unknown, d = 0) => (ok(v) ? v : d);
+
+/** Left/Right/Home/End move the selected tab and leave only that tab in the tab order. */
+export function onRovingTabKey<K extends string>(e: ReactKey<HTMLElement>, keys: K[], current: K, set: (k: K) => void) {
+  const i = Math.max(0, keys.indexOf(current));
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (i + 1) % keys.length;
+  else if (e.key === 'ArrowLeft') next = (i - 1 + keys.length) % keys.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = keys.length - 1;
+  if (next < 0 || !keys.length) return;
+  const k = keys[next];
+  if (k == null) return;
+  e.preventDefault();
+  set(k);
+  const list = e.currentTarget;
+  requestAnimationFrame(() => list.querySelector<HTMLElement>(`[data-tab="${k.replace(/"/g, '')}"]`)?.focus());
+}
 
 // A tab row that scrolls sideways when it doesn't fit, with a fade and an arrow so hidden tabs are discoverable.
 export function ScrollTabs({ children, style }: { children: ReactNode; style?: React.CSSProperties }) {

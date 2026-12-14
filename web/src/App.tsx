@@ -75,6 +75,7 @@ export default function App() {
   const pins = boards.reduce((a, b) => a + b.pins.length, 0);
   useEffect(() => { window.scrollTo(0, 0); setOpen(false); onNavigate(); }, [loc.pathname]);
   useEffect(() => {
+    // Escape closes the mobile menu. The stat breakdown drawer listens for Escape on its own.
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     window.addEventListener('keydown', onKey);

@@ -126,7 +126,7 @@ export default function Team() {
             <Mini label="Min" value={hmin} onChange={setHmin} options={[['2', '2'], ['10', '10'], ['25', '25']]} />
             <Mini label="Sort" value={hsort} onChange={setHsort} options={[['p', 'Played'], ['wp', 'Win %']]} />
           </>}>
-          <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+          <div className="h2h-scroll" style={{ maxHeight: 360, overflowY: 'auto' }} tabIndex={0} role="region" aria-label="Head to head">
             {h2h.slice(0, 25).map((x: any) => (
               <div key={x[0]} className="list-row" style={{ gridTemplateColumns: 'minmax(0,1fr) 110px 48px' }}>
                 <span className="t" style={{ fontWeight: 500 }}>{x[0]}<div className="m">{x[1]} played · {x[2]}–{x[3]}</div></span>
