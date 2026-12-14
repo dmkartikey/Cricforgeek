@@ -52,6 +52,27 @@ export function parseOvers(o: number | string) {
   return (+a || 0) * 6 + Math.min(+(b || 0), 5);
 }
 
+/** Which side is batting.
+ *  The feed usually says "England Inning 1". Some rows name both sides every time
+ *  ("Gambia,Mali Inning 1"). Matching the start of that string gives both innings to the
+ *  first name. When the text before " Inning" names more than one side, the innings
+ *  alternate: an odd number is the first of those names, an even number the other. */
+export function battingTeam(label: string, teams: string[], index: number): string {
+  const head = (label.split(/\s+Inning\b/i)[0] ?? '').trim();
+  const parts = head.split(',').map((s) => s.trim()).filter(Boolean);
+  const named = [...new Set(parts.flatMap((p) => {
+    const hit = teams.find((t) => t.toLowerCase() === p.toLowerCase());
+    return hit ? [hit] : [];
+  }))];
+  if (named.length >= 2) {
+    const n = Number(/Inning\s+(\d+)/i.exec(label)?.[1] ?? index + 1);
+    return n % 2 === 1 ? named[0] : named[1];
+  }
+  if (named.length === 1) return named[0];
+  const prefix = [...teams].sort((a, b) => b.length - a.length).find((t) => head.toLowerCase().startsWith(t.toLowerCase()));
+  return prefix ?? (head || teams[index % Math.max(teams.length, 1)] || label);
+}
+
 export function normalize(raw: any[], known: Record<string, Record<string, unknown>> | null): LiveMatch[] {
   const out: LiveMatch[] = [];
   for (const m of raw ?? []) {
@@ -60,9 +81,9 @@ export function normalize(raw: any[], known: Record<string, Record<string, unkno
     if (!isInternational(m.name ?? '', teams, fmt, known)) continue;
     const short: Record<string, string> = {};
     for (const t of m.teamInfo ?? []) short[t.name] = t.shortname;
-    const innings: Inn[] = (m.score ?? []).map((s: any) => {
+    const innings: Inn[] = (m.score ?? []).map((s: any, index: number) => {
       const label = String(s.inning ?? '');
-      const team = teams.find((t) => label.toLowerCase().startsWith(t.toLowerCase())) ?? label.replace(/\s+Inning.*$/i, '');
+      const team = battingTeam(label, teams, index);
       return { team, r: +s.r || 0, w: +s.w || 0, o: +s.o || 0, label };
     });
     out.push({
