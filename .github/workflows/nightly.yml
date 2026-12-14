@@ -2,7 +2,14 @@ name: Nightly data build & deploy
 
 on:
   schedule:
-    - cron: "17 2 * * *"   # every day at 02:17 UTC (07:47 IST)
+    # GitHub starts a scheduled run when a runner is free, often hours after this minute,
+    # and sometimes skips the day (2 Dec 2026 had no run; starts have landed anywhere from
+    # 06:01 to 23:43 IST against the 07:47 IST request). The second cron is the backup.
+    # The gate job skips it when a build has already succeeded today (UTC), so the two
+    # crons do not publish twice. A Worker cron could also call workflow_dispatch if both
+    # of these are missed. That needs a GitHub token in the Worker, which is not added here.
+    - cron: "17 2 * * *"    # 02:17 UTC (07:47 IST)
+    - cron: "17 14 * * *"   # 14:17 UTC (19:47 IST), only if the morning run did not succeed
   push:
     branches: [main]
   workflow_dispatch:
@@ -15,11 +22,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Scheduled runs only. A push or a manual run always builds. A second cron the same UTC day
+  # does not, once one run has already succeeded.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      proceed: ${{ steps.check.outputs.proceed }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          today=$(date -u +%F)
+          json=$(curl -fsS \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/nightly.yml/runs?status=success&per_page=15")
+          hit=$(printf '%s' "$json" | python3 -c '
+          import json, sys
+          today, me = sys.argv[1], int(sys.argv[2])
+          for r in json.load(sys.stdin).get("workflow_runs", []):
+              if r.get("id") == me or r.get("conclusion") != "success":
+                  continue
+              if str(r.get("updated_at", ""))[:10] == today:
+                  print("yes")
+                  break
+          ' "$today" "${{ github.run_id }}")
+          if [ "$hit" = "yes" ]; then
+            echo "A nightly build already succeeded on $today UTC. This scheduled run will not build again."
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
       contents: read
+      issues: write
     steps:
       # Actions are pinned to exact commits so a moved tag can't change what runs. Dependabot keeps them current.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -39,11 +90,72 @@ jobs:
         working-directory: pipeline
         run: python -m pytest -q tests
 
+      # The last zip that passed unzip -tq and the size check. A bad download falls back to this
+      # instead of failing the publish. A missing cache still fails the job, so the previous
+      # GitHub Pages deploy stays up.
+      - name: Restore the last good Cricsheet zip
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cricsheet-good
+          key: cricsheet-good-${{ github.run_id }}
+          restore-keys: cricsheet-good-
+
       - name: Download Cricsheet data
+        id: cricsheet
         run: |
-          curl -fsSL --retry 4 -o all_json.zip https://cricsheet.org/downloads/all_json.zip
-          curl -fsSL --retry 4 -o people.csv https://cricsheet.org/register/people.csv
+          set -euo pipefail
+          mkdir -p cricsheet-good
+          fresh=0
+          for attempt in 1 2 3; do
+            rm -f all_json.zip
+            echo "Cricsheet download attempt ${attempt}"
+            if curl -fL --retry 3 --retry-delay 5 -o all_json.zip https://cricsheet.org/downloads/all_json.zip \
+               && bash pipeline/scripts/validate_cricsheet_zip.sh all_json.zip; then
+              fresh=1
+              break
+            fi
+            echo "::warning::Cricsheet download failed validation (attempt ${attempt})."
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          if [ "$fresh" -eq 1 ]; then
+            cp -f all_json.zip cricsheet-good/all_json.zip
+            echo "source=fresh" >> "$GITHUB_OUTPUT"
+          elif [ -f cricsheet-good/all_json.zip ] && bash pipeline/scripts/validate_cricsheet_zip.sh cricsheet-good/all_json.zip; then
+            cp -f cricsheet-good/all_json.zip all_json.zip
+            echo "source=cache" >> "$GITHUB_OUTPUT"
+            echo "::warning::Using the last Cricsheet zip that passed validation. Not publishing a broken download."
+          else
+            echo "source=none" >> "$GITHUB_OUTPUT"
+            echo "::error::Cricsheet did not return a valid zip and there is no cached copy. Leaving the last published site in place."
+            exit 1
+          fi
+          curl -fsSL --retry 4 --retry-delay 5 -o people.csv https://cricsheet.org/register/people.csv
+          head -n 1 people.csv | grep -q identifier
           ls -la all_json.zip people.csv
+
+      - name: Save the last good Cricsheet zip
+        if: steps.cricsheet.outputs.source == 'fresh'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cricsheet-good
+          key: cricsheet-good-${{ github.run_id }}
+
+      - name: Note a stale Cricsheet download
+        if: steps.cricsheet.outputs.source == 'cache'
+        continue-on-error: true
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const title = 'Nightly data build needs a look';
+            const run = context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId;
+            const body = 'Run ' + run + ' could not download a valid Cricsheet zip after 3 attempts (unzip -tq and a 10 MB minimum). It built from the last zip that passed, so the live site was not replaced with a broken archive. The numbers are from that older file until a download validates again.';
+            const { owner, repo } = context.repo;
+            const { data } = await github.rest.issues.listForRepo({ owner, repo, state: 'open', per_page: 50 });
+            const existing = data.find((i) => i.title === title);
+            if (existing) await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ owner, repo, title, body });
 
       - name: Build stats
         working-directory: pipeline
@@ -128,8 +240,38 @@ jobs:
         with:
           path: web/dist
 
+      - name: Clear the nightly failure note
+        if: success() && steps.cricsheet.outputs.source == 'fresh'
+        continue-on-error: true
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const title = 'Nightly data build needs a look';
+            const { owner, repo } = context.repo;
+            const { data } = await github.rest.issues.listForRepo({ owner, repo, state: 'open', per_page: 50 });
+            const existing = data.find((i) => i.title === title);
+            if (!existing) return;
+            const run = context.serverUrl + '/' + owner + '/' + repo + '/actions/runs/' + context.runId;
+            await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body: 'Run ' + run + ' downloaded a valid Cricsheet zip and the build succeeded. Closing.' });
+            await github.rest.issues.update({ owner, repo, issue_number: existing.number, state: 'closed' });
+
+      - name: Open or update a failure issue
+        if: failure()
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const title = 'Nightly data build needs a look';
+            const run = context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId;
+            const body = 'Run ' + run + ' failed. The previous GitHub Pages deploy is left in place, so the live site keeps the last good build. On 27 and 28 Nov 2026 this was a 12 KB non-zip from Cricsheet (HTTP 200, then BadZipFile).';
+            const { owner, repo } = context.repo;
+            const { data } = await github.rest.issues.listForRepo({ owner, repo, state: 'open', per_page: 50 });
+            const existing = data.find((i) => i.title === title);
+            if (existing) await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ owner, repo, title, body });
+
   deploy:
-    needs: build
+    needs: [gate, build]
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       pages: write
