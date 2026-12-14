@@ -100,7 +100,8 @@ export default function Methodology() {
       <Panel title="4 · Inferred pitch zones" sub={meta.zones_about}>
         <div className="notice">Cricsheet has no ball-tracking (no line, length, speed or movement). Pitch maps here are inferred from how batters get out, shown with a confidence score,
           and should be read as scouting hints rather than measurements. If ball-tracking data becomes available, it can replace these weights directly.</div>
-        <Region scroll>
+        <h3 id="dismissal-zones">Dismissal zones</h3>
+        <Region scroll name="Dismissal zones">
           <table className="tbl">
             <thead><tr><th scope="col">Dismissal</th><th scope="col">Confidence</th>{z.lengths.map((l: string) => <th key={l} scope="col">{l}</th>)}<th scope="col">Main line</th></tr></thead>
             <tbody>
@@ -114,9 +115,9 @@ export default function Methodology() {
             </tbody>
           </table>
         </Region>
-        <h3>Scoring and dot-ball zones</h3>
+        <h3 id="scoring-zones">Scoring and dot-ball zones</h3>
         <p className="sub">{meta.zones_about_runs ?? 'Scoring zones spread each scoring outcome over the lengths and lines it usually comes from.'}</p>
-        <Region scroll>
+        <Region scroll name="Scoring and dot-ball zones">
           <table className="tbl">
             <thead><tr><th scope="col">Outcome</th><th scope="col">Confidence</th>{z.lengths.map((l: string) => <th key={l} scope="col">{l}</th>)}<th scope="col">Main line</th></tr></thead>
             <tbody>

@@ -189,7 +189,7 @@ export default function Team() {
               value: lb === 'caps' ? x[2] : x[4], text: lb === 'caps' ? n0(x[2]) : signed(x[4], 0),
               meta: lb === 'bat' ? `${n0(x[2])} runs · avg ${d1(x[2] / Math.max(1, x[6]))} · SR ${d1((100 * x[2]) / Math.max(1, x[3]))}`
                 : lb === 'bowl' ? `${n0(x[2])} wkts · econ ${d2((6 * x[6]) / Math.max(1, x[3]))} · avg ${d1(x[6] / Math.max(1, x[2]))}` : `${x[3]}–${x[4]}` }))} />
-          <Table key={'t' + lb} rank limit={15} rows={(lb === 'bat' ? t.top_bat?.[fam] ?? [] : lb === 'bowl' ? t.top_bowl?.[fam] ?? [] : t.caps?.[fam] ?? [])} cols={lb === 'bat' ? [
+          <Table key={'t' + lb} scroll rank limit={15} label={lb === 'bat' ? 'Top batters by impact' : lb === 'bowl' ? 'Top bowlers by impact' : 'Most appearances'} rows={(lb === 'bat' ? t.top_bat?.[fam] ?? [] : lb === 'bowl' ? t.top_bowl?.[fam] ?? [] : t.caps?.[fam] ?? [])} cols={lb === 'bat' ? [
             { key: 'n', label: 'Batter', left: true, sortable: false, get: (x: any) => x[1], fmt: (v, x: any) => <Link className="link" to={`/player/${x[0]}`}>{fullName(x[0], v)}</Link> },
             { key: 'i', label: 'Inns', get: (x: any) => x[5] }, { key: 'r', label: 'Runs', get: (x: any) => x[2], fmt: n0 },
             { key: 'a', label: 'Avg', get: (x: any) => x[2] / Math.max(1, x[6]), fmt: d1 }, { key: 'sr', label: 'SR', get: (x: any) => (100 * x[2]) / Math.max(1, x[3]), fmt: d1 },
@@ -240,7 +240,7 @@ export default function Team() {
 
       <div className="grid wide-l">
         <Panel flush title="Recent results" tools={<Mini label="Result" value={rres} onChange={setRres} options={[['all', 'All'], ['W', 'Wins'], ['L', 'Losses']]} />}>
-          <Table rows={recent} limit={12} empty="No results with these filters." cols={[
+          <Table scroll label="Recent results" rows={recent} limit={12} empty="No results with these filters." cols={[
             { key: 'd', label: 'Date', left: true, get: (x: any) => x[0], fmt: (v, x: any) => <Link className="link" to={`/match/${x[5]}`}>{dateShort(v)}</Link> },
             { key: 'o', label: 'Opponent', left: true, get: (x: any) => x[2] },
             { key: 'c', label: 'Competition', left: true, get: (x: any) => compsAll.find((c) => c[0] === x[1])?.[1] ?? x[1] },
@@ -249,7 +249,7 @@ export default function Team() {
           ]} />
         </Panel>
         <Panel flush title="All competitions" sub="Every format.">
-          <Table rows={compsAll} sort="p" limit={10} cols={[
+          <Table scroll label="All competitions" rows={compsAll} sort="p" limit={10} cols={[
             { key: 'n', label: 'Competition', left: true, get: (c: any) => c[1], fmt: (v, c: any) => <Link className="link" to={`/league/${c[0]}`}>{v}</Link> },
             { key: 'p', label: 'P', get: (c: any) => c[2] }, { key: 'w', label: 'W', get: (c: any) => c[3] }, { key: 'l', label: 'L', get: (c: any) => c[4] },
             { key: 'wp', label: 'Win %', get: (c: any) => c[3] / Math.max(1, c[3] + c[4]), fmt: (v) => pct(v, 0) },

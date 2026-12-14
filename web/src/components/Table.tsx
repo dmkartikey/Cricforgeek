@@ -6,8 +6,8 @@ export type Col<R> = {
   fmt?: (v: any, r: R) => ReactNode; left?: boolean; sortable?: boolean; title?: string; desc?: boolean;
 };
 
-export function Table<R>({ cols, rows, sort, limit, rank, empty = 'No data.', label }: {
-  cols: Col<R>[]; rows: R[]; sort?: string; limit?: number; rank?: boolean; empty?: string; label?: string;
+export function Table<R>({ cols, rows, sort, limit, rank, empty = 'No data.', label, scroll = false }: {
+  cols: Col<R>[]; rows: R[]; sort?: string; limit?: number; rank?: boolean; empty?: string; label?: string; scroll?: boolean;
 }) {
   const [key, setKey] = useState(sort ?? '');
   const [dir, setDir] = useState<'desc' | 'asc'>('desc');
@@ -33,7 +33,7 @@ export function Table<R>({ cols, rows, sort, limit, rank, empty = 'No data.', la
     else { setKey(c.key); setDir(c.desc === false ? 'asc' : 'desc'); }
   };
   return (
-    <div className="tbl-wrap" role="region" aria-label={label} aria-labelledby={label ? undefined : headingId}>
+    <div className="tbl-wrap" role="region" tabIndex={scroll ? 0 : undefined} aria-label={label} aria-labelledby={label ? undefined : headingId}>
       <table className="tbl">
         <thead>
           <tr>
