@@ -183,7 +183,7 @@ export default function Compare() {
           const sm = p?.summary?.[fk]?.[role];
           return (
             <div key={id} className="cmp-slot fade-in" style={{ ['--c' as string]: SERIES[i] }}>
-              <button type="button" className="icon-btn x" aria-label="Remove" onClick={() => setIds(ids.filter((x) => x !== id))}>×</button>
+              <button type="button" className="icon-btn x" aria-label={`Remove ${p ? displayName(id, p.name) : 'player'}`} onClick={() => setIds(ids.filter((x) => x !== id))}>×</button>
               <Link className="t" to={`/player/${id}`}>{p ? displayName(id, p.name) : '…'}</Link>
               <span className="muted" style={{ fontSize: 12 }}>{p?.teams?.[0]?.[0] ?? ''}</span>
               <span className="mono" style={{ fontSize: 12 }}>{sm ? (role === 'bat' ? `${n0(sm.r)} runs · ${n0(sm.b)} balls` : `${n0(sm.w)} wkts · ${n0(sm.b)} balls`) : p ? `No ${FAM_LABEL[s.fmt]} ${role === 'bat' ? 'batting' : 'bowling'}` : ''}</span>
@@ -207,7 +207,7 @@ export default function Compare() {
       {has.length >= 1 && (
         <>
           <Panel flush title="Head to head numbers" sub={same ? 'Shared seasons only.' : 'Whole careers in this format.'}>
-            <div className="tbl-wrap">
+            <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
               <table className="tbl cmp-table">
                 <thead><tr><th scope="col">Metric</th>{sums.map((x) => <th key={x.id} scope="col" style={{ color: x.color }}>{x.p.name}</th>)}</tr></thead>
                 <tbody>
@@ -259,7 +259,7 @@ export default function Compare() {
             <Panel flush title="Against their era" sub={role === 'bat'
               ? 'Strike rate and average next to the average for the years each player was batting, weighted by how much they batted each year. Positive = better than the cricket around them.'
               : 'Economy and strike rate next to the average for the years each player was bowling, weighted by how much they bowled each year. Positive = better than the cricket around them.'}>
-              <div className="tbl-wrap">
+              <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
                 <table className="tbl">
                   <thead><tr><th scope="col">Player</th><th scope="col">Years</th>
                     {role === 'bat' ? <><th scope="col">SR</th><th scope="col">Era SR</th><th scope="col">v era</th><th scope="col">Avg</th><th scope="col">Era avg</th><th scope="col">v era</th></>
@@ -300,7 +300,7 @@ export default function Compare() {
 
           {commonOpp.length > 0 && (
             <Panel flush title="Against the same opponents" sub={role === 'bat' ? 'Average and strike rate against teams they have all faced at least twice.' : 'Average and economy against teams they have all bowled at at least twice.'}>
-              <div className="tbl-wrap">
+              <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
                 <table className="tbl">
                   <thead><tr><th scope="col">Opponent</th>{has.map((x) => <th key={x.id} scope="col" style={{ color: x.color }}>{x.p.name}</th>)}</tr></thead>
                   <tbody>

@@ -112,7 +112,7 @@ export function CountUp({ value, format, duration = 800 }: { value: number; form
 // Scoreboard-style flip: each character drops in, staggered left to right
 export function Flip({ text }: { text: string }) {
   return (
-    <span className="flip" aria-label={text} key={text}>
+    <span className="flip" role="img" aria-label={text} key={text}>
       {text.split('').map((c, i) => <span key={i} className="fd" aria-hidden="true" style={{ animationDelay: `${i * 45}ms` }}>{c}</span>)}
     </span>
   );
@@ -344,7 +344,7 @@ export function ScrollTabs({ children, style }: { children: ReactNode; style?: R
   const nudge = (d: number) => ref.current?.scrollBy({ left: d * 160, behavior: 'smooth' });
   return (
     <div className={`tabs-wrap${more.o ? ' over' : ''}${more.l ? ' more-l' : ''}${more.r ? ' more-r' : ''}`}>
-      <div ref={ref} className="tabs" role="tablist" style={style}>{children}</div>
+      <div ref={ref} className="tabs" role="tablist" tabIndex={0} style={style}>{children}</div>
       {more.l && <button className="tabs-arrow l" aria-label="Show earlier tabs" onClick={() => nudge(-1)}>‹</button>}
       {more.r && <button className="tabs-arrow r" aria-label="Show more tabs" onClick={() => nudge(1)}>›</button>}
     </div>

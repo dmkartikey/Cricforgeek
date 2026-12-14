@@ -214,7 +214,7 @@ export function PitchMap({ role, zc, base, cfg, fam, hand, btype, compact }: {
             ))}
           </div>
           {(mode === 'danger' || mode === 'share') ? (
-            <div className="tbl-wrap">
+            <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
               <table className="tbl">
                 <thead><tr><th scope="col">{bat ? 'How out' : 'How taken'}</th><th scope="col">{bat ? 'Outs' : 'Wkts'}</th><th scope="col">Expected</th><th scope="col">vs expected</th></tr></thead>
                 <tbody>

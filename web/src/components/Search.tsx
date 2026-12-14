@@ -51,7 +51,9 @@ export function Search() {
   return (
     <div className="search">
       <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-      <input ref={input} value={q} placeholder="Search players, teams…" aria-label="Search"
+      <input ref={input} role="combobox" aria-expanded={open && q.trim().length >= 2} aria-controls="search-results"
+        aria-autocomplete="list" aria-activedescendant={open && results[hl] ? `search-opt-${hl}` : undefined}
+        value={q} placeholder="Search players, teams…" aria-label="Search players, teams and competitions"
         onFocus={() => { ensure(); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 150)}
         onChange={(e) => { setQ(e.target.value); setHl(0); setOpen(true); }}
         onKeyDown={(e) => {
@@ -62,17 +64,31 @@ export function Search() {
         }} />
       {!q && <kbd>/</kbd>}
       {open && q.trim().length >= 2 && (
-        <div className="search-pop" role="listbox">
+        <div id="search-results" className="search-pop" role={results.length ? 'listbox' : 'status'} aria-label="Search results">
           {!idx && <div className="empty-row muted">Loading index…</div>}
           {idx && !results.length && <div className="empty-row muted">No match.</div>}
-          {results.map((r, i) => (
-            <div key={r.href}>
-              {(i === 0 || results[i - 1].group !== r.group) && <div className="search-group">{r.group}</div>}
-              <Link to={r.href} className={i === hl ? 'hl' : ''} onMouseDown={(e) => { e.preventDefault(); go(r.href); }}>
-                <span>{r.label}</span><small>{r.meta}</small>
-              </Link>
-            </div>
-          ))}
+          {results.length > 0 && (() => {
+            const groups: { name: string; items: typeof results }[] = [];
+            for (const r of results) {
+              const last = groups[groups.length - 1];
+              if (!last || last.name !== r.group) groups.push({ name: r.group, items: [r] });
+              else last.items.push(r);
+            }
+            let n = 0;
+            return groups.map((g) => (
+              <div key={g.name} role="group" aria-label={g.name}>
+                <div className="search-group" aria-hidden="true">{g.name}</div>
+                {g.items.map((r) => {
+                  const i = n++;
+                  return (
+                    <Link key={r.href} id={`search-opt-${i}`} role="option" aria-selected={i === hl} to={r.href} className={i === hl ? 'hl' : ''} onMouseDown={(e) => { e.preventDefault(); go(r.href); }}>
+                      <span>{r.label}</span><small>{r.meta}</small>
+                    </Link>
+                  );
+                })}
+              </div>
+            ));
+          })()}
         </div>
       )}
     </div>

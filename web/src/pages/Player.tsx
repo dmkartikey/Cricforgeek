@@ -39,7 +39,7 @@ function StatBand({ hero, groups, metrics, onDrill, plate }: { plate: string; he
     <div className="band-groups">
       {groups.map((g) => (
         <div key={g.t} className="band-group">
-          <h3>{g.t}</h3>
+          <h2 className="kicker">{g.t}</h2>
           {g.items.map((it) => <div key={it.l} className={it.tip ? 'kv-tip' : undefined}>{val(it)}{it.tip && <InfoTip text={it.tip} label={`What is ${it.l}?`} />}</div>)}
         </div>
       ))}
@@ -150,8 +150,8 @@ export default function Player() {
       <FormatStrip p={p} fks={fks} fk={fk} setFk={setFk} />
       {all ? <OverallView p={p} fks={fks} setFk={setFk} /> : (
         <>
-          <div className="ptabs" role="tablist" aria-label="Sections">
-            <div className="ptabs-list">
+          <div className="ptabs">
+            <div className="ptabs-list" role="tablist" aria-label="Sections" tabIndex={0}>
               {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
             </div>
             {hasBat && hasBowl && <Seg label="Discipline" value={r} onChange={setRole} options={[['bat', 'Batting'], ['bowl', 'Bowling']]} />}
@@ -637,7 +637,7 @@ function FormStrip({ rows, careerAvg, careerSr }: { rows: any[]; careerAvg: numb
   return (
     <Panel title="Current form" sub={`Last ${last.length} innings in this format, newest on the right. Taller = more runs; * = not out.`}>
       <div className="form-strip">
-        <div className="form-bars" aria-label="Runs in recent innings">
+        <div className="form-bars" role="group" aria-label="Runs in recent innings">
           {last.map((x, i) => (
             <Link key={`${x[8]}-${i}`} to={`/match/${x[8]}`} className={`form-bar${x[3] >= 50 ? ' big' : ''}`} title={`${dateShort(x[0])} v ${x[2]}: ${x[3]}${x[5] ? '' : '*'} (${x[4]})`}
               style={{ ['--h' as any]: `${Math.max(6, (x[3] / max) * 100)}%`, animationDelay: `${i * 50}ms` }}>

@@ -62,7 +62,7 @@ export default function LatestStrip() {
           ))}
         </div>
       </div>
-      <div className="latest-strip" role="list">
+      <div className="latest-strip" role="list" tabIndex={0} aria-label="Latest matches, scroll sideways">
         {shown.map((i) => (
           <button key={i.key} role="listitem" className={`lm${open === i.key ? ' on' : ''}`} onClick={() => setOpen(open === i.key ? null : i.key)} aria-expanded={open === i.key}>
             <span className="lm-top"><span>{dateShort(i.date)}</span><span className="lm-fmt">{FMT[i.fmt]}{i.gender === 'female' ? ' · W' : ''}</span></span>

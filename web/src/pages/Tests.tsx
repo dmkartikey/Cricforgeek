@@ -145,7 +145,7 @@ export default function Tests({ gender: g }: { gender: 'male' | 'female' }) {
             <div key={b.l} className="chase-cell">
               <span className="muted" style={{ fontSize: 12 }}>Target {b.l}</span>
               <span className="v">{b.n ? pct(b.won / b.n, 0) : '–'}</span>
-              <div className="stackbar" aria-label={`${b.won} won, ${b.draw} drawn, ${b.lost} lost`}>
+              <div className="stackbar" role="img" aria-label={`${b.won} won, ${b.draw} drawn, ${b.lost} lost`}>
                 <i style={{ flex: b.won || 0.0001, background: 'var(--good)' }} />
                 <i style={{ flex: b.draw || 0.0001, background: 'var(--s3)' }} />
                 <i style={{ flex: b.lost || 0.0001, background: 'var(--bad)' }} />

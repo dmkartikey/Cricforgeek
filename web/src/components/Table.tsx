@@ -31,7 +31,7 @@ export function Table<R>({ cols, rows, sort, limit, rank, empty = 'No data.' }: 
     else { setKey(c.key); setDir(c.desc === false ? 'asc' : 'desc'); }
   };
   return (
-    <div className="tbl-wrap">
+    <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
       <table className="tbl">
         <thead>
           <tr>

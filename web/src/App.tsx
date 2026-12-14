@@ -79,7 +79,7 @@ export default function App() {
 
   return (
     <div className="shell">
-      <aside className={`side ${open ? 'open' : ''}`} aria-label="Sidebar">
+      <aside id="site-sidebar" className={`side ${open ? 'open' : ''}`} aria-label="Sidebar">
         <Link to="/" className="brand" aria-label="cricforgeek home"><Ball /><span>cric<b>for</b>geek</span></Link>
         <Search />
         <nav className="side-nav" aria-label="Main">
@@ -98,10 +98,10 @@ export default function App() {
           {meta && <span>Data to <b className="mono" style={{ color: 'var(--text-2)' }}>{dateShort(meta.data_to)}</b> · nightly from <a className="link" href="https://cricsheet.org" target="_blank" rel="noopener noreferrer">Cricsheet</a></span>}
         </div>
       </aside>
-      <div className={`scrim ${open ? 'open' : ''}`} onClick={() => setOpen(false)} />
+      <button type="button" className={`scrim ${open ? 'open' : ''}`} aria-label="Close menu" tabIndex={open ? 0 : -1} onClick={() => setOpen(false)} />
       <div className="main">
         <header className="topbar">
-          <button type="button" className="menu-btn" aria-label="Open menu" onClick={() => setOpen(true)}>
+          <button type="button" className="menu-btn" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="site-sidebar" onClick={() => setOpen((v) => !v)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
           <nav className="crumbs" aria-label="Breadcrumb">

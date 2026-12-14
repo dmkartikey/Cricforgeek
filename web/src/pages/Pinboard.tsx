@@ -51,7 +51,7 @@ export default function Pinboard() {
           <button className="btn" onClick={addBoard}>New board</button>
         </div>
       </section>
-      <div className="tabs" role="tablist" aria-label="Boards">
+      <div className="tabs" role="tablist" aria-label="Boards" tabIndex={0}>
         {boards.map((x) => <button key={x.id} role="tab" aria-selected={x.id === b.id} onClick={() => setCur(x.id)}>{x.name} <span className="muted">{x.pins.length}</span></button>)}
         <span className="spacer" />
         <button onClick={rename}>Rename</button>

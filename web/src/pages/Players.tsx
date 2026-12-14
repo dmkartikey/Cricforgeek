@@ -53,7 +53,7 @@ function Rail({ title, sub, rows, stat, to, names }: { title: string; sub: strin
   return (
     <section className="rail fade-in">
       <div className="rail-head"><div><h2>{title}</h2><p>{sub}</p></div>{to && <Link className="link" to={to}>Full leaderboard →</Link>}</div>
-      <div className="rail-row">
+      <div className="rail-row" tabIndex={0} aria-label="Scroll sideways for more players">
         {rows.slice(0, 12).map((r, i) => {
           const [big, small] = stat(r);
           const team = r[3]?.t ?? '';
@@ -128,7 +128,7 @@ export default function Players() {
           <input value={q} onChange={(e) => { setQ(e.target.value); setShown(36); }} placeholder="Try “virat kohli”, “bumrah” or “Pakistan”" aria-label="Search players" />
           {q && <button type="button" className="icon-btn" aria-label="Clear search" onClick={() => setQ('')}>×</button>}
         </label>
-        <div className="ph-teams" role="group" aria-label="Team">
+        <div className="ph-teams" role="group" aria-label="Team" tabIndex={0}>
           {TEAMS.map((t) => (
             <button key={t} type="button" aria-pressed={team === t} onClick={() => pickTeam(t)} title={t}>
               <TeamMark name={t} size={16} /><span>{t}</span>

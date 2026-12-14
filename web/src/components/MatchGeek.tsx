@@ -69,7 +69,7 @@ export function PartnershipTrack({ ps, fow, nm, bpo }: { ps: any[]; fow: any[]; 
               <div key={f[1]} className="pr-item" title={`${f[5]} dots in the previous 12 balls; ${f[6]} balls since the last boundary`}>
                 <span className="pr-w">{f[1]}-{f[2]}</span>
                 <span className="pr-n">{f[4] ? nm(f[4]) : ''}</span>
-                <span className="pr-dots" aria-label={`${f[5]} dots in 12`}>{Array.from({ length: 12 }, (_, k) => <i key={k} className={k < f[5] ? 'on' : ''} />)}</span>
+                <span className="pr-dots" role="img" aria-label={`${f[5]} dot balls in the previous 12`}>{Array.from({ length: 12 }, (_, k) => <i key={k} className={k < f[5] ? 'on' : ''} />)}</span>
                 <span className="pr-s mono">{f[6]}<small> since 4/6</small></span>
               </div>
             ))}
@@ -109,7 +109,7 @@ export function Sessions({ m }: { m: any }) {
   return (
     <Panel title={<>Session by session <span className="est-badge">Estimated</span> <InfoTip text={GLOSSARY.sessions} /></>}
       sub={`Who won each session: ${[...tally.entries()].map(([k, n]) => `${k} ${n}`).join(' · ')}. A session goes to the side ahead by more than 20 runs, counting each wicket as 30 runs.`} flush>
-      <div className="tbl-wrap">
+            <div className="tbl-wrap" tabIndex={0} aria-label="Scroll the table sideways">
         <table className="tbl sessions">
           <thead><tr><th scope="col">Day</th><th scope="col">Morning</th><th scope="col">Afternoon</th><th scope="col">Evening</th></tr></thead>
           <tbody>

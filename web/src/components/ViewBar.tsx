@@ -7,7 +7,7 @@ export function ViewBar({ level = false, formats, gender = true, note }: { level
   const list = FMTS.filter((f) => !formats || formats.includes(f.k));
   return (
     <div className="viewbar fade-in" role="toolbar" aria-label="View">
-      <div className="vb-fmts" role="group" aria-label="Format">
+      <div className="vb-fmts" role="group" aria-label="Format" tabIndex={0}>
         {list.map((f) => (
           <button key={f.k} type="button" aria-pressed={s.fmt === f.k} onClick={() => s.set({ fmt: f.k })}>
             <b>{f.l}</b><small>{f.s}</small>
