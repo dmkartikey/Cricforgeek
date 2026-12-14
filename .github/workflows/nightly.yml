@@ -242,7 +242,7 @@ jobs:
             echo "::error::Cricsheet did not return a valid player registry and there is no cached copy. Leaving the last published site in place."
             exit 1
           fi
-          # A fallback for either file is a stale run. The gate looks for the deploy step that records it.
+          # A fallback for either file is a stale run. The gate reads the echo in notify, not the issue comment.
           if [ "$zip_from" = "fresh" ] && [ "$people_from" = "fresh" ]; then
             echo "source=fresh" >> "$GITHUB_OUTPUT"
           else
