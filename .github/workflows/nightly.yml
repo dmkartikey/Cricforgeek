@@ -334,6 +334,14 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # Net analyser pose models (about 40 MB), pinned by hash in web/scripts/nets-assets.mjs. Kept between runs
+      # so the nightly build does not download them every time; a new pin makes a new key.
+      - name: Restore net analyser models
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: web/.cache/nets
+          key: nets-models-${{ hashFiles('web/scripts/nets-assets.mjs') }}
+
       - name: Build site
         working-directory: web
         run: |

@@ -15,3 +15,7 @@ __pycache__/
 .DS_Store
 *.tsbuildinfo
 web/scripts/.record.mjs
+
+# net analyser runtime and models, fetched at build time (web/scripts/nets-assets.mjs)
+web/public/nets/
+web/.cache/

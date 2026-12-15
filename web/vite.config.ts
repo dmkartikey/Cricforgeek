@@ -3,12 +3,16 @@ import react from '@vitejs/plugin-react';
 
 // Security policy for the built site. GitHub Pages cannot send custom headers, so it goes in a <meta> tag.
 // Only our own scripts run; styles and fonts may also come from Google Fonts; data is fetched only from this site.
+// The net analyser compiles its own WebAssembly pose model ('wasm-unsafe-eval' allows WebAssembly only, not
+// eval), plays the player's video from a local blob: URL, and can embed a YouTube player (no-cookie domain).
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data:",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "frame-src https://www.youtube-nocookie.com",
   `connect-src 'self' ${process.env.VITE_LIVE_API || 'https://cricforgeek-live.dmkartikey.workers.dev'}`,
   "manifest-src 'self'",
   "object-src 'none'",
