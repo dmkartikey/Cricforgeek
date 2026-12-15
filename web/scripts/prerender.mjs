@@ -277,6 +277,8 @@ page('/h2h', { title: 'Batter v bowler head to head', desc: 'Every ball a batter
   body: '<h1>Batter v bowler</h1><p>Pick a batter and a bowler to see every ball between them: runs, strike rate, dot balls, how often the bowler won and how the dismissals happened.</p>' });
 page('/play', { title: 'Cricket card battle', desc: 'A card game with real international stats: pick runs, average, strike rate, wickets or economy and beat the computer.',
   body: '<h1>Card battle</h1><p>Pick a stat on your top card. Higher wins, except economy and bowling average. Win the round and take both cards.</p>' });
+page('/nets', { title: 'Net analyser: batting and bowling video analysis', desc: 'Upload a net session video or a YouTube clip and get a frame-by-frame breakdown of your batting or bowling: front knee, stride, alignment, head position, timing and drills. Runs on your device; the video is never uploaded.',
+  body: '<h1>Net analyser</h1><p>Film a net session from the side or from behind, or paste a YouTube link. The analyser finds every delivery or shot, measures the key positions frame by frame and explains what they mean, with drills. The video stays on your device.</p>' });
 
 // ---------- 404, sitemaps, robots ----------
 writeFileSync(join(dist, '404.html'), template

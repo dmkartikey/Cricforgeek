@@ -1293,3 +1293,78 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 /* Grounds list on phones: the city under each ground's name ("County Ground" alone could be any of six) */
 .vn-city { display: none; }
 @media (max-width: 760px) { .vn-city { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; } }
+
+/* ---------- Net analyser ---------- */
+.small { font-size: 12px; }
+.nets-private { font-size: 13px; color: var(--text-2); margin-top: 6px; }
+.nets-private b { color: var(--accent); }
+.nets-form { display: grid; gap: 14px; }
+.nets-field { display: grid; gap: 6px; }
+.nets-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; display: inline-flex; align-items: center; gap: 6px; }
+.nets-input { height: 34px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); color: var(--text); padding: 0 10px; font: inherit; width: 96px; }
+.nets-input.wide { width: 100%; max-width: 640px; }
+.nets-drop { display: grid; gap: 6px; justify-items: center; text-align: center; padding: 28px 18px; border: 2px dashed var(--line-2); border-radius: var(--radius); background: var(--sunk); cursor: pointer; }
+.nets-drop.on, .nets-drop:hover, .nets-drop:focus-within { border-color: var(--accent); background: var(--accent-soft); }
+.nets-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.nets-drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nets-yt { position: relative; width: 100%; max-width: 860px; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; }
+.nets-yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.nets-steps { margin: 0; padding-left: 20px; color: var(--text-2); font-size: 14px; display: grid; gap: 4px; }
+.nets-stage { position: relative; width: 100%; max-height: 70vh; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; }
+.nets-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.nets-stage canvas { position: absolute; pointer-events: none; }
+.nets-stage.picking { cursor: crosshair; outline: 3px solid #FFF176; }
+.nets-trim { display: grid; gap: 10px; margin-top: 12px; }
+.nets-progress { position: relative; flex: 1 1 260px; height: 30px; border-radius: 6px; background: var(--sunk); border: 1px solid var(--line); overflow: hidden; display: flex; align-items: center; }
+.nets-progress i { position: absolute; inset: 0 auto 0 0; background: var(--accent-soft); transition: width .2s linear; }
+.nets-progress span { position: relative; padding: 0 10px; font-size: 13px; color: var(--text-2); }
+.link-btn { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; padding: 2px 4px; cursor: pointer; }
+.nets-quality { border: 1px solid var(--line); border-left: 4px solid var(--s2); border-radius: 6px; padding: 10px 14px; background: var(--sunk); font-size: 14px; }
+.nets-quality.high { border-left-color: var(--good); }
+.nets-quality.low { border-left-color: var(--bad); }
+.nets-quality ul { margin: 8px 0 0; padding-left: 18px; color: var(--text-2); display: grid; gap: 4px; }
+.nets-findings { display: grid; gap: 10px; margin-top: 14px; }
+.nets-finding { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; background: var(--surface); }
+.nets-finding p { margin: 6px 0 0; color: var(--text-2); font-size: 14px; }
+.nets-finding-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.nets-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; padding: 2px 8px; border-radius: 99px; background: var(--sunk); color: var(--text-2); }
+.nets-finding.safety { border-left: 4px solid var(--bad); }
+.nets-finding.safety .nets-tag { background: var(--red-soft); color: var(--red); }
+.nets-finding.fix { border-left: 4px solid var(--gold); }
+.nets-finding.fix .nets-tag { background: var(--gold-soft); color: var(--gold); }
+.nets-finding.watch { border-left: 4px solid var(--line-2); }
+.nets-finding.good { border-left: 4px solid var(--good); }
+.nets-finding.good .nets-tag { background: var(--accent-soft); color: var(--accent); }
+.nets-drill { font-size: 13px !important; }
+.nets-moments { list-style: none; padding: 0; margin: 0 0 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.nets-moment { width: 100%; display: grid; gap: 4px; text-align: left; border: 1px solid var(--line); border-radius: 6px; padding: 6px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.nets-moment:hover, .nets-moment:focus-visible { border-color: var(--accent); }
+.nets-moment img, .nets-thumb-wait { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 4px; background: var(--sunk); display: block; }
+.nets-moment b { font-size: 13px; }
+.nets-moment span { font-size: 12px; }
+.nets-tbl td, .nets-tbl th { vertical-align: middle; }
+.nets-val { font-weight: 600; white-space: nowrap; }
+.nets-conf { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+.nets-conf.high { background: var(--accent-soft); color: var(--accent); }
+.nets-conf.medium { background: var(--gold-soft); color: var(--gold); }
+.nets-conf.low { background: var(--sunk); color: var(--muted); border: 1px solid var(--line); }
+.nets-band { position: relative; display: inline-block; width: 140px; height: 26px; vertical-align: middle; }
+.nets-band::before { content: ''; position: absolute; left: 0; right: 0; top: 8px; height: 6px; border-radius: 3px; background: var(--grid); }
+.nets-band .zone { position: absolute; top: 8px; height: 6px; border-radius: 3px; background: var(--accent); opacity: .45; }
+.nets-band .dot { position: absolute; top: 5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--text); border: 2px solid var(--surface); }
+.nets-band small { position: absolute; left: 0; top: 15px; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.nets-trace { margin: 18px 0 0; }
+.nets-trace figcaption { font-size: 13px; color: var(--text-2); margin-bottom: 4px; }
+.nets-trace svg { width: 100%; height: auto; max-width: 760px; }
+.nets-trace .ln { fill: none; stroke: var(--s1); stroke-width: 2.5; }
+.nets-trace .ev { stroke: var(--line-2); stroke-dasharray: 3 3; }
+.nets-trace .ax { font-size: 11px; fill: var(--muted); font-family: var(--mono); }
+.nets-guide { margin: 0; padding-left: 18px; display: grid; gap: 8px; color: var(--text-2); font-size: 14px; }
+.nets-method summary { cursor: pointer; }
+.nets-method .prose { margin-top: 10px; }
+@media (max-width: 560px) { .nets-band { width: 96px; } .nets-stage { aspect-ratio: 4 / 5; } }
+@media print {
+  .side, .topbar, .nets-stage, .nets-trim, .nets-form, .nets-guide, .nets-drop, .btn { display: none !important; }
+  .main { margin: 0 !important; }
+  .panel { break-inside: avoid; box-shadow: none; }
+}
