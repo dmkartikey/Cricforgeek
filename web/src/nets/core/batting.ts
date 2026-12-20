@@ -13,36 +13,88 @@ export function hands(k: Kin) {
   const x = new Float64Array(k.n), y = new Float64Array(k.n);
   for (let i = 0; i < k.n; i++) {
     const l = k.ok(LM.lWr, i), r = k.ok(LM.rWr, i);
-    x[i] = l && r ? (k.X[LM.lWr][i] + k.X[LM.rWr][i]) / 2 : l ? k.X[LM.lWr][i] : r ? k.X[LM.rWr][i] : NaN;
-    y[i] = l && r ? (k.Y[LM.lWr][i] + k.Y[LM.rWr][i]) / 2 : l ? k.Y[LM.lWr][i] : r ? k.Y[LM.rWr][i] : NaN;
+    // Camera-stabilised, so a camera following the shot does not add to hand speed.
+    x[i] = l && r ? (k.SX[LM.lWr][i] + k.SX[LM.rWr][i]) / 2 : l ? k.SX[LM.lWr][i] : r ? k.SX[LM.rWr][i] : NaN;
+    y[i] = l && r ? (k.SY[LM.lWr][i] + k.SY[LM.rWr][i]) / 2 : l ? k.SY[LM.lWr][i] : r ? k.SY[LM.rWr][i] : NaN;
   }
   const sp = speed2(x, y, k.t).map((v, i) => v / k.stature[i]);
   return { x, y, sp };
 }
 
-/** Swing peaks: the fastest hand speed of each shot, shots at least 1.8 s apart. */
-export function findSwings(k: Kin): number[] {
-  const h = hands(k);
-  let top = 0;
-  for (const v of h.sp) if (v > top) top = v;
-  return peaks(h.sp, Math.max(1.5, 0.5 * top), Math.round(1.8 * k.fps));
+/**
+ * How far the hands travel against the hips around each frame, in statures. A shot carries them a long way;
+ * jitter, a twitch of the grip or a shaking camera can be just as quick but goes nowhere.
+ */
+function travel(k: Kin, h: ReturnType<typeof hands>, i: number): number {
+  const hip = k.mid(LM.lHip, LM.rHip, true);
+  const w = Math.round(0.35 * k.fps), a = Math.max(0, i - w), b = Math.min(k.n - 1, i + w);
+  let best = 0;
+  for (let p = a; p < b; p++) for (let q = p + 1; q <= b; q++) {
+    const d = Math.hypot(h.x[q] - hip.x[q] - h.x[p] + hip.x[p], h.y[q] - hip.y[q] - h.y[p] + hip.y[p]) / k.stature[i];
+    if (d > best) best = d;
+  }
+  return best;
 }
 
 /**
- * Camera angle in the stance. A batter stands side-on to the bowler, so from the bowler's end or the
- * keeper's end the shoulders look narrow; from square of the wicket they look wide. The face shows from the
- * bowler's end and not from behind.
+ * Swings: bursts of hand speed that take the hands somewhere, at least a second apart. Within a burst the shot
+ * is the first strong peak: after a block or a push, letting go of the bat or bringing it back up is often
+ * quicker than the shot.
  */
-export function battingView(k: Kin, from: number, to: number): { view: View; sure: boolean } {
-  const w: number[] = [], face: number[] = [];
-  for (let i = from; i <= to; i++) {
-    w.push(Math.abs(k.X[LM.lSh][i] - k.X[LM.rSh][i]) / k.stature[i]);
-    face.push(Math.min(k.V[LM.lEye][i], k.V[LM.rEye][i]));
+export function findSwings(k: Kin): number[] {
+  const h = hands(k);
+  const found = peaks(h.sp, 0.6, Math.round(0.3 * k.fps)).map((i) => ({ i, v: h.sp[i], s: h.sp[i] * Math.min(1, travel(k, h, i) / 0.3) }));
+  const top = Math.max(0, ...found.map((p) => p.s));
+  // Slow-motion video has slow hands, so the floor drops only when nothing in the clip is quick.
+  const all = found.filter((p) => p.s >= (top >= 1 ? Math.max(1, 0.4 * top) : 0.6));
+  const out: number[] = [];
+  for (let a = 0; a < all.length;) {
+    let b = a;
+    while (b + 1 < all.length && all[b + 1].i - all[b].i < k.fps) b++;
+    const burst = all.slice(a, b + 1), best = Math.max(...burst.map((p) => p.v));
+    const first = burst.find((p) => p.v >= 0.6 * best)!;
+    // Two peaks close together are one swing: take the faster.
+    const near = burst.filter((p) => p.i >= first.i && p.i - first.i <= 0.4 * k.fps);
+    out.push(near.reduce((p, q) => (q.v > p.v ? q : p), first).i);
+    a = b + 1;
   }
-  const sw = median(w), fv = median(face);
-  if (sw > 0.16) return { view: 'side', sure: sw > 0.19 };
-  if (fv > 0.6) return { view: 'front', sure: fv > 0.8 };
-  return { view: 'behind', sure: fv < 0.35 };
+  // A shared grip keeps the wrists close. Ignore brief tracking errors and
+  // keep uncertain swings when one wrist is hidden.
+  return out.filter((i) => {
+    const radius = Math.round(0.2 * k.fps);
+    const gaps: number[] = [];
+    for (let q = Math.max(0, i - radius); q <= Math.min(k.n - 1, i + radius); q++) {
+      if (!(k.V[LM.lWr][q] >= 0.8 && k.V[LM.rWr][q] >= 0.8)) continue;
+      const gap = Math.hypot(k.X[LM.lWr][q] - k.X[LM.rWr][q], k.Y[LM.lWr][q] - k.Y[LM.rWr][q]) / k.stature[q];
+      if (Number.isFinite(gap)) gaps.push(gap);
+    }
+    if (travel(k, h, i) < 0.12) return false;
+    return gaps.length < 3 || median(gaps) <= 0.15;
+  });
+}
+
+/**
+ * Camera angle for a batter, from the stance (from..to) and the shot. The head looks at the bowler: from the
+ * bowler's end it faces the camera, so the left ear is on the right of the picture and the nose is between the
+ * ears; from the keeper's end the ears are the other way round. From square of the wicket the feet are spread
+ * across the picture, which from either end they are not, since the stride goes along the pitch.
+ */
+export function battingView(k: Kin, from: number, to: number, shot = to): { view: View; sure: boolean } {
+  const ears: number[] = [], prof: number[] = [], st: number[] = [], sw: number[] = [];
+  const feet = (i: number) => Math.abs(k.X[LM.lAnk][i] - k.X[LM.rAnk][i]) / k.stature[i];
+  const add = (a: number[], v: number) => { if (Number.isFinite(v)) a.push(v); };
+  for (let i = from; i <= to; i++) {
+    add(ears, (k.X[LM.lEar][i] - k.X[LM.rEar][i]) / k.stature[i]);
+    add(prof, (k.X[LM.nose][i] - (k.X[LM.lEar][i] + k.X[LM.rEar][i]) / 2) / k.stature[i]);
+    add(st, feet(i));
+  }
+  const w = Math.round(0.2 * k.fps);
+  for (let i = Math.max(0, shot - w); i <= Math.min(k.n - 1, shot + w); i++) add(sw, feet(i));
+  const med = (a: number[]) => (a.length ? median(a) : 0);
+  const e = med(ears), p = Math.abs(med(prof)), spread = Math.max(med(st), med(sw));
+  if (e > 0.05 && p < 0.03 && spread < 0.2) return { view: 'front', sure: e > 0.075 && spread < 0.17 };
+  if (e < -0.03 && spread < 0.14) return { view: 'behind', sure: spread < 0.11 };
+  return { view: 'side', sure: spread > 0.2 };
 }
 
 /**
@@ -65,6 +117,9 @@ function conf(k: Kin, joints: number[], i: number, viewOk: boolean): { conf: Con
   const v = Math.min(...joints.map((j) => k.V[j][i]));
   if (!viewOk) return { conf: 'low', why: 'This camera angle is not the right one for this measurement.' };
   if (!(v >= 0.5)) return { conf: 'low', why: 'Some of these joints were hard to see in that frame.' };
+  const px = k.stature[i];
+  if (px < 90) return { conf: 'low', why: `The player is only about ${Math.round(px)} pixels tall in this video, too small to read angles reliably. Film closer or zoom in.` };
+  if (px < 220) return { conf: 'medium', why: `The player is about ${Math.round(px)} pixels tall, so angles can be out by 5–10°. Closer footage reads more precisely.` };
   return v >= 0.75 ? { conf: 'high' } : { conf: 'medium', why: 'The joints were only partly clear.' };
 }
 
@@ -78,13 +133,13 @@ export function battingEvents(c: Ctx, peak: number): { ev: Event[]; strideSide?:
   const h = hands(k);
   // Stance: the stillest stretch in the 1.5 s before the swing, by hand and foot movement.
   const lo = Math.max(0, peak - Math.round(1.5 * fps)), hi = Math.max(lo, peak - Math.round(0.35 * fps));
-  const la = speed2(k.X[LM.lAnk], k.Y[LM.lAnk], k.t), ra = speed2(k.X[LM.rAnk], k.Y[LM.rAnk], k.t);
+  const la = speed2(k.SX[LM.lAnk], k.SY[LM.lAnk], k.t), ra = speed2(k.SX[LM.rAnk], k.SY[LM.rAnk], k.t);
   const still = new Float64Array(k.n).fill(NaN);
   for (let i = lo; i <= hi; i++) still[i] = (h.sp[i] + (la[i] + ra[i]) / k.stature[i]);
   const stance = argmin(still, lo, hi) >= 0 ? argmin(still, lo, hi) : lo;
   add('stance', 'Stance', stance);
   // Trigger: first clear foot movement after the stance.
-  const moved = (j: number, i: number) => Math.hypot(k.X[j][i] - k.X[j][stance], k.Y[j][i] - k.Y[j][stance]) / k.stature[i];
+  const moved = (j: number, i: number) => Math.hypot(k.SX[j][i] - k.SX[j][stance], k.SY[j][i] - k.SY[j][stance]) / k.stature[i];
   let trig = -1, strideSide: Side | undefined;
   for (let i = stance + 1; i <= peak; i++) {
     if (moved(LM.lAnk, i) > 0.03 || moved(LM.rAnk, i) > 0.03) { trig = i; break; }
@@ -95,7 +150,7 @@ export function battingEvents(c: Ctx, peak: number): { ev: Event[]; strideSide?:
   if (Number.isFinite(dl) && Number.isFinite(dr) && Math.max(dl, dr) > 0.05) {
     strideSide = dl >= dr ? 'L' : 'R';
     const sa = J(strideSide).ank;
-    const sp = speed2(k.X[sa], k.Y[sa], k.t).map((v, i) => v / k.stature[i]);
+    const sp = speed2(k.SX[sa], k.SY[sa], k.t).map((v, i) => v / k.stature[i]);
     const fastest = argmax(sp, Math.max(stance, trig), peak);
     if (fastest >= 0) {
       let land = -1;
@@ -104,7 +159,8 @@ export function battingEvents(c: Ctx, peak: number): { ev: Event[]; strideSide?:
     }
   }
   const top = argmin(h.y, Math.max(stance, peak - Math.round(1.0 * fps)), peak);
-  add('top', 'Top of backlift', top);
+  // Hands still rising into the swing means the backlift was not seen; the swing itself is not its top.
+  if (peak - top >= Math.max(2, Math.round(0.04 * fps))) add('top', 'Top of backlift', top);
   add('swing', 'Swing peak (near contact)', peak);
   add('finish', 'Finish', Math.min(k.n - 1, peak + Math.round(0.45 * fps)));
   return { ev: ev.sort((p, q) => p.i - q.i), strideSide, stance };
@@ -128,7 +184,7 @@ export function battingMetrics(c: Ctx, ev: Event[], strideSide: Side | undefined
   if (strideSide && st >= 0 && sw >= 0) {
     const a = J(strideSide).ank;
     let along: number;
-    if (side) along = ((k.X[a][sw] - k.X[a][st]) * dirB) / k.stature[sw];
+    if (side) along = ((k.SX[a][sw] - k.SX[a][st]) * dirB) / k.stature[sw];
     else along = (view === 'front' ? -1 : 1) * (k.WZ[a][sw] - k.WZ[a][st]) / 1.75; // metres to rough statures
     if (Number.isFinite(along)) kind = along > 0.04 ? 'Front foot' : along < -0.04 ? 'Back foot' : undefined;
   }
@@ -163,7 +219,7 @@ export function battingMetrics(c: Ctx, ev: Event[], strideSide: Side | undefined
 
   if (land >= 0 && strideSide && st >= 0) {
     const a = J(strideSide).ank;
-    const s = Math.hypot(k.X[a][land] - k.X[a][st], k.Y[a][land] - k.Y[a][st]) / k.stature[land];
+    const s = Math.hypot(k.SX[a][land] - k.SX[a][st], k.SY[a][land] - k.SY[a][st]) / k.stature[land];
     if (Number.isFinite(s) && side) m.push({ key: 'stride', label: kind === 'Back foot' ? 'Step back' : 'Stride', value: s, text: len(s), ...pick(conf(k, [a], land, side)), at: k.t[land],
       help: 'How far the stride foot moved from the stance to where it landed.' });
   }
@@ -178,7 +234,7 @@ export function battingMetrics(c: Ctx, ev: Event[], strideSide: Side | undefined
   }
 
   if (top >= 0) {
-    const bl = (k.Y[B.sh][top] - h.y[top]) / k.stature[top];
+    const bl = (k.SY[B.sh][top] - h.y[top]) / k.stature[top];
     if (Number.isFinite(bl)) m.push({ key: 'backlift', label: 'Backlift height', value: bl, text: bl > 0.05 ? 'Above the shoulder' : bl > -0.06 ? 'Shoulder height' : 'Below the shoulder',
       ...pick(conf(k, [LM.lWr, LM.rWr, B.sh], top, true)), at: k.t[top],
       help: 'Height of the hands at the top of the backlift against the back shoulder.' });
@@ -201,14 +257,14 @@ export function battingMetrics(c: Ctx, ev: Event[], strideSide: Side | undefined
         band: { lo: -0.03, hi: 0.08, label: 'over the ball' } });
     }
     if (side && top >= 0) {
-      const back = ((k.X[LM.nose][sw] - k.X[LM.nose][top]) * dirB) / k.stature[sw];
+      const back = ((k.SX[LM.nose][sw] - k.SX[LM.nose][top]) * dirB) / k.stature[sw];
       if (Number.isFinite(back)) m.push({ key: 'headFlow', label: 'Head moves towards the bowler in the downswing', value: back, text: len(back), ...pick(conf(k, [LM.nose], sw, side)), at: k.t[sw],
         help: 'Positive means the head goes towards the ball as the bat comes down. Negative means it falls back, which often drags the bat across the line.' });
     }
     if (!side) {
       const off = Math.abs(k.X[LM.nose][sw] - k.X[F.ank][sw]) / k.stature[sw];
       if (Number.isFinite(off)) m.push({ key: 'headFoot', label: 'Head over front foot (sideways)', value: off, text: len(off), ...pick(conf(k, [LM.nose, F.ank], sw, true)), at: k.t[sw],
-        help: 'Sideways distance between the head and the front foot near contact, seen down the pitch. Close means the head is over the line of the ball.',
+        help: 'Sideways distance between the head and the front foot near contact, seen down the pitch. The line of the ball is not measured.',
         band: { lo: 0, hi: 0.07, label: 'over the line' } });
       const lean = Math.abs(leanX(hip.x[sw], hip.y[sw], sh.x[sw], sh.y[sw]));
       if (Number.isFinite(lean)) m.push({ key: 'sideLean', label: 'Body lean at the swing', value: lean, text: deg(lean), ...pick(conf(k, [LM.lHip, LM.rHip, LM.lSh, LM.rSh], sw, true)), at: k.t[sw],
@@ -248,7 +304,7 @@ export function analyseBatting(k: Kin, opts: { hand?: 'R' | 'L'; view?: View; he
   const sw = findSwings(k);
   const firstSwing = sw[0] ?? k.n - 1;
   const lo = Math.max(0, firstSwing - Math.round(1.5 * k.fps)), hi = Math.max(lo, firstSwing - Math.round(0.4 * k.fps));
-  const v = battingView(k, lo, hi);
+  const v = battingView(k, lo, hi, firstSwing);
   const view = opts.view ?? v.view;
   const hand = opts.hand ?? 'R';
   const dirB = bowlerDirection(k, lo, hi, hand);

@@ -1,20 +1,29 @@
+import Studio from '../nets/Studio';
+import { reportFor, similar } from '../nets/core/review';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePageMeta } from '../lib/meta';
 import { InfoTip, Panel, Seg } from '../components/ui';
-import { analyse } from '../nets/core/analyse';
+import { analyseSession } from '../nets/core/analyse';
+import { segments, slowFrom, type Seen } from '../nets/core/session';
 import { Kin, J, angle } from '../nets/core/kin';
 import { hands } from '../nets/core/batting';
-import type { Analysis, Confidence, Finding, Metric, RawFrame, RawTrack, Rep, Role, View } from '../nets/core/types';
+import type { Analysis, Confidence, Metric, RawFrame, RawTrack, Rep, Role, View } from '../nets/core/types';
 import { drawFrame, drawSkeleton, drawTrail, fromRaw } from '../nets/draw';
 import { MODEL_SIZE, trackVideo, type ModelKind } from '../nets/engine';
-import { loadHistory, removeSession, saveSession, type Session } from '../nets/history';
+import { loadHistory, removeSession, trySave } from '../nets/history';
+import AnnotatedVideo from '../nets/annotate/AnnotatedVideo';
+import CoachPanel from '../nets/coach/CoachPanel';
+import Progress from '../nets/dashboard/Progress';
+import SessionDashboard from '../nets/dashboard/SessionDashboard';
 import { canCaptureTab, embedUrl, recordPlayer, youTubeId, ytCommand, ytListen } from '../nets/youtube';
 
 type Src = { url: string; name: string; timeScale: number; fromYouTube?: boolean };
-type Result = { a: Analysis; k: Kin; track: RawTrack; start: number; timeScale: number; front: 'L' | 'R'; url: string };
+/** Every stretch of play found in the clip: its pose data and where it sits in the video. */
+type Part = { k: Kin; t0: number; scale: number };
+type Result = { sources?: Analysis[]; a: Analysis; parts: Part[]; front: 'L' | 'R'; url: string };
+const partAt = (parts: Part[], t: number) => parts.find((p) => t >= p.t0 - 0.02 && t <= p.t0 + p.k.t[p.k.n - 1] / p.scale + 0.02);
 
 const VIEW_LABEL: Record<View, string> = { side: 'Side-on', front: 'From the front', behind: 'From behind' };
-const LEVEL: Record<Finding['level'], string> = { safety: 'Check with a coach', fix: 'Work on', watch: 'Worth a look', good: 'Strength' };
 const CONF: Record<Confidence, string> = { high: 'Reliable', medium: 'Fair', low: 'Rough' };
 const SHORT: Record<string, string> = { bfc: 'Back foot', ffc: 'Front foot', br: 'Release', ft: 'Finish', stance: 'Stance', trigger: 'Trigger', land: 'Foot down', top: 'Top', swing: 'Swing', finish: 'Finish' };
 
@@ -23,9 +32,9 @@ export default function Nets() {
   const [role, setRole] = useState<Role>('bowl');
   const [hand, setHand] = useState<'auto' | 'R' | 'L'>('auto');
   const [view, setView] = useState<'auto' | View>('auto');
-  const [slow, setSlow] = useState<'off' | '120' | '240'>('off');
+  const [slow, setSlow] = useState<'auto' | 'off' | '120' | '240'>('auto');
   const [heightCm, setHeightCm] = useState('');
-  const [model, setModel] = useState<ModelKind>('heavy');
+  const [model, setModel] = useState<ModelKind>('rtm');
   const [tab, setTab] = useState<'file' | 'yt'>('file');
   const [src, setSrc] = useState<Src | null>(null);
   const [ready, setReady] = useState<boolean | null>(null);
@@ -34,7 +43,13 @@ export default function Nets() {
     fetch(`${import.meta.env.BASE_URL}nets/ready.json`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { ok: false })).then((j) => setReady(!!j.ok)).catch(() => setReady(false));
   }, []);
-  useEffect(() => () => { if (src?.url.startsWith('blob:')) URL.revokeObjectURL(src.url); }, [src]);
+  // Let the previous video go only once another has replaced it: the players, stills and export all read this address.
+  const held = useRef<string | null>(null);
+  useEffect(() => {
+    const url = src?.url ?? null;
+    if (held.current && held.current !== url) URL.revokeObjectURL(held.current);
+    held.current = url?.startsWith('blob:') ? url : null;
+  }, [src]);
   useEffect(() => { if (role === 'bat' && hand === 'auto') setHand('R'); }, [role, hand]);
 
   const heightM = useMemo(() => { const v = parseFloat(heightCm); return v >= 120 && v <= 230 ? v / 100 : undefined; }, [heightCm]);
@@ -45,7 +60,7 @@ export default function Nets() {
         <div className="stack">
           <div className="eyebrow">Coaching</div>
           <h1>Net analyser</h1>
-          <p className="lede">Film a net session or paste a YouTube link. The analyser tracks 33 points on the body in every frame, finds each delivery or shot, measures the positions coaches and biomechanists look at, and explains what they mean, with drills.</p>
+          <p className="lede">Film a net session or paste a YouTube link. The analyser tracks the body in every frame, finds each delivery or shot, measures the positions coaches and biomechanists look at, and explains what they mean, with drills.</p>
           <p className="nets-private"><b>Your video stays on your device.</b> The pose model runs in this browser; nothing is uploaded.</p>
         </div>
       </section>
@@ -65,14 +80,14 @@ export default function Nets() {
             <Field label="Camera" tip="Side-on: square to the pitch, level with the crease. From the front: looking down the pitch at the player's face. From behind: looking down the pitch at the player's back.">
               <Seg label="Camera angle" value={view} onChange={setView} options={[['auto', 'Work it out'], ['side', 'Side-on'], ['front', 'Front'], ['behind', 'Behind']]} />
             </Field>
-            <Field label="Filmed in" tip="Phones store slow motion so it plays back slowly. Say how it was filmed so timings and speeds come out in real time.">
-              <Seg label="Frame rate" value={slow} onChange={setSlow} options={[['off', 'Normal speed'], ['120', 'Slow-mo 120 fps'], ['240', 'Slow-mo 240 fps']]} />
+            <Field label="Filmed in" tip="Phones store slow motion so it plays back slowly. For bowling the analyser can work it out from the arm; say how it was filmed to be exact.">
+              <Seg label="Frame rate" value={slow} onChange={setSlow} options={[['auto', 'Work it out'], ['off', 'Normal speed'], ['120', 'Slow-mo 120 fps'], ['240', 'Slow-mo 240 fps']]} />
             </Field>
             <Field label="Height (optional)" tip="With the player's height the analyser can give lengths in metres and speeds in km/h. Without it, lengths are a share of height.">
               <span className="row"><input className="nets-input" type="number" inputMode="numeric" min={120} max={230} placeholder="cm" value={heightCm} onChange={(e) => setHeightCm(e.target.value)} aria-label="Player height in centimetres" /><span className="muted">cm</span></span>
             </Field>
-            <Field label="Accuracy" tip="The most accurate model is a 30 MB download the first time, then it is cached. The faster one suits older phones.">
-              <Seg label="Model" value={model} onChange={setModel} options={[['heavy', `Most accurate (${MODEL_SIZE.heavy})`], ['full', `Faster (${MODEL_SIZE.full})`]]} />
+            <Field label="Accuracy" tip="The most accurate models find small and distant players and are a 76 MB download the first time, then cached. The smaller ones suit older phones.">
+              <Seg label="Model" value={model} onChange={setModel} options={[['rtm', `Most accurate (${MODEL_SIZE.rtm})`], ['heavy', `MediaPipe (${MODEL_SIZE.heavy})`], ['full', `Faster (${MODEL_SIZE.full})`]]} />
             </Field>
           </div>
         </Panel>
@@ -87,10 +102,10 @@ export default function Nets() {
 
       {src && ready !== false && (
         <Stage key={src.url} src={src} role={role} hand={hand === 'auto' ? undefined : hand} view={view === 'auto' ? undefined : view}
-          captureFps={slow === 'off' ? undefined : +slow} heightM={heightM} model={model} />
+          filmed={slow === 'auto' || slow === 'off' ? slow : +slow} heightM={heightM} model={model} />
       )}
 
-      <History role={role} />
+      <MyProgress />
       <Method role={role} />
     </>
   );
@@ -113,7 +128,7 @@ function FilePick({ onPick }: { onPick: (f: File) => void }) {
       onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f?.type.startsWith('video/')) onPick(f); }}>
       <input type="file" accept="video/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); e.target.value = ''; }} />
       <b>Choose a video, or drop one here</b>
-      <span className="muted">On a phone this also offers the camera. MP4, MOV or WebM. Trim to one or a few deliveries or shots for the quickest analysis.</span>
+      <span className="muted">On a phone this also offers the camera. MP4, MOV or WebM. A whole net session is fine: every ball is found for you. Short clips are quicker.</span>
     </label>
   );
 }
@@ -205,8 +220,8 @@ async function settleDuration(v: HTMLVideoElement) {
   });
 }
 
-function Stage({ src, role, hand, view, captureFps, heightM, model }: {
-  src: Src; role: Role; hand?: 'R' | 'L'; view?: View; captureFps?: number; heightM?: number; model: ModelKind;
+function Stage({ src, role, hand, view, filmed, heightM, model }: {
+  src: Src; role: Role; hand?: 'R' | 'L'; view?: View; filmed: 'auto' | 'off' | number; heightM?: number; model: ModelKind;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -220,7 +235,10 @@ function Stage({ src, role, hand, view, captureFps, heightM, model }: {
   const [res, setRes] = useState<Result | null>(null);
   const [overlay, setOverlay] = useState(true);
   const abort = useRef<AbortController | null>(null);
-  const live = useRef<RawFrame | null>(null);
+  const live = useRef<{ frame: RawFrame | null; picture: HTMLCanvasElement | null } | null>(null);
+  const paint = useRef(() => {});
+  // What the pose model saw last time, so changing the role, hand or angle does not read the video again.
+  const read = useRef<{ key: string; seen: Seen[]; w: number; h: number } | null>(null);
 
   useEffect(() => {
     const v = video.current!;
@@ -247,19 +265,26 @@ function Stage({ src, role, hand, view, captureFps, heightM, model }: {
     const ctx = c.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    if (phase === 'track' && live.current) {
+      const { frame, picture } = live.current;
+      if (picture) ctx.drawImage(picture, 0, 0, w, h);
+      const p = overlay && frame ? fromRaw(frame) : null;
+      if (p) drawSkeleton(ctx, p, fit);
+      return;
+    }
     if (!overlay) return;
-    if (phase === 'track' && live.current) { const p = fromRaw(live.current); if (p) drawSkeleton(ctx, p, fit); return; }
     if (!res) {
       if (pick) { ctx.strokeStyle = '#FFF176'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(pick.x * w, pick.y * h, 14, 0, Math.PI * 2); ctx.stroke(); }
       return;
     }
-    const t = (v.currentTime - res.start) * res.timeScale;
-    if (t < -0.05 || t > res.k.t[res.k.n - 1] + 0.05) return;
-    const i = res.k.at(t);
-    if (!res.k.found[i]) return;
-    drawTrail(ctx, res.k, i, fit, role === 'bowl' ? [J(res.a.hand).wr] : [J('L').wr, J('R').wr]);
-    drawFrame(ctx, res.k, i, fit, role, res.front);
-  }, [overlay, res, phase, pick, role]);
+    const p = partAt(res.parts, v.currentTime);
+    if (!p) return;
+    const i = p.k.at((v.currentTime - p.t0) * p.scale);
+    if (!p.k.found[i]) return;
+    drawTrail(ctx, p.k, i, fit, res.a.role === 'bowl' ? [J(res.a.hand).wr] : [J('L').wr, J('R').wr]);
+    drawFrame(ctx, p.k, i, fit, res.a.role, res.front);
+  }, [overlay, res, phase, pick]);
+  useEffect(() => { paint.current = draw; }, [draw]);
 
   useEffect(() => {
     const v = video.current!;
@@ -282,15 +307,30 @@ function Stage({ src, role, hand, view, captureFps, heightM, model }: {
     try {
       const [a, b] = range[1] > range[0] ? range : [0, dur];
       setPhase('track');
-      const track = await trackVideo(v, {
-        start: a, end: b, timeScale: src.timeScale, captureFps, model, pick: pick ?? undefined, signal: abort.current.signal,
-        onProgress: (f, fr) => { setProgress(Math.max(0, Math.min(1, f))); live.current = fr; },
-      });
+      const key = `${a}|${b}|${model}`;
+      if (read.current?.key !== key) {
+        const got = await trackVideo(v, {
+          start: a, end: b, timeScale: src.timeScale, model, signal: abort.current.signal,
+          onProgress: (f, frame, picture) => { setProgress(Math.max(0, Math.min(1, f))); live.current = { frame, picture }; if (picture) paint.current(); },
+        });
+        read.current = { key, ...got };
+        if (import.meta.env.DEV) (window as any).__netsSeen = read.current; // for comparing with the lab
+      }
       live.current = null;
-      if (track.frames.length < 10) throw new Error('The clip is too short to analyse.');
-      const { analysis, kin } = analyse(track, { role, hand, view, heightM });
-      const front = analysis.hand === 'R' ? 'L' : 'R'; // front side is the non-bowling side, or the batter's leading side
-      setRes({ a: analysis, k: kin, track, start: track.video?.t0 ?? a, timeScale: track.video?.scale ?? src.timeScale, front, url: src.url });
+      const { seen, w, h } = read.current!;
+      if (seen.length < 10) throw new Error('The clip is too short to analyse.');
+      const slow = filmed === 'auto' ? undefined : filmed === 'off' ? 1 : slowFrom(seen, filmed, src.timeScale);
+      const { segs } = segments(seen, { w, h, role, slow, start: a, timeScale: src.timeScale, pick: pick ? { ...pick, t: (pick.t - a) * src.timeScale } : undefined });
+      // Vote on arm and camera independently for each uninterrupted bowling track.
+      const opts = { role, hand, view, heightM, slowKnown: slow != null };
+      const split = role === 'bowl' && segs.length > 1 ? segs.map(s => analyseSession([s.track], opts)!) : undefined;
+      const sources = split?.map(p => p.analysis);
+      const out = split ? {
+        analysis: { ...split[0].analysis, reps: split.flatMap((p,seg) => p.analysis.reps.map(r => ({...r,seg}))).map((r,i) => ({...r,n:i+1})) },
+        kins: split.map(p => p.kins[0]),
+      } : analyseSession(segs.map(s => s.track), opts);
+      if (!out) throw new Error(role === 'bowl' ? 'No one in the clip looks like they are bowling. If someone is, mark them with "Mark the player" and try again.' : 'No one in the clip looks like they are batting. If someone is, mark them with "Mark the player" and try again.');
+      setRes({ sources, a: out.analysis, parts: out.kins.map((k, i) => ({ k, ...segs[i].track.video! })), front: out.analysis.hand === 'R' ? 'L' : 'R', url: src.url });
       setPhase('done');
       v.pause();
       v.currentTime = a;
@@ -307,18 +347,16 @@ function Stage({ src, role, hand, view, captureFps, heightM, model }: {
     if (!import.meta.env.DEV) return;
     (window as any).__netsInject = (t: { fps: number; w: number; h: number; frames: { t: number; img: number[] | null; world: number[] | null }[] }) => {
       const track: RawTrack = { ...t, dropped: 0, frames: t.frames.map((f) => ({ t: f.t, img: f.img && Float32Array.from(f.img), world: f.world && Float32Array.from(f.world) })), video: { t0: 0, scale: 1 } };
-      const { analysis, kin } = analyse(track, { role, hand, view, heightM });
-      setRes({ a: analysis, k: kin, track, start: 0, timeScale: 1, front: analysis.hand === 'R' ? 'L' : 'R', url: src.url });
+      const out = analyseSession([track], { role, hand, view, heightM })!;
+      setRes({ a: out.analysis, parts: [{ k: out.kins[0], t0: 0, scale: 1 }], front: out.analysis.hand === 'R' ? 'L' : 'R', url: src.url });
       setPhase('done');
     };
   }, [role, hand, view, heightM, src.url]);
 
-  // Seconds of video for a real time in the analysis.
-  const toVideo = (t: number) => (res ? res.start + t / res.timeScale : 0);
   const seek = (t: number) => {
     const v = video.current!;
     v.pause();
-    v.currentTime = toVideo(t);
+    v.currentTime = t;
     v.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
@@ -358,15 +396,83 @@ function Stage({ src, role, hand, view, captureFps, heightM, model }: {
         </div>
         {err && <div className="notice">{err}</div>}
       </Panel>
-      {res && <Report res={res} seek={seek} />}
+      {res && <Review res={res} seek={seek} />}
     </>
   );
 }
 
-function Report({ res, seek }: { res: Result; seek: (t: number) => void }) {
+function Review({ res, seek }: { res: Result; seek: (t: number) => void }) {
+  const { a } = res;
+  const bowl = a.role === 'bowl';
+  const rows = a.reps;
+  const source = (r: Rep) => res.sources?.[r.seg ?? 0] ?? a;
+  const [ids, setIds] = useState<number[]>(() => rows.map(() => bowl && rows.length > 1 ? 0 : 1));
+  const [active, setActive] = useState(1);
+  const [filter, setFilter] = useState("all");
+  const groups = Array.from(new Set(ids.filter(id => id > 0))).sort((x,y) => x-y);
+  const selected = rows.filter((_,i) => ids[i] === active);
+  const base = selected.length ? source(selected[0]) : a;
+  const compatible = selected.every(r => source(r).view === base.view && source(r).hand === base.hand);
+  const single = groups.length === 1 && !ids.includes(0);
+  const quality = selected.map(r => source(r).quality);
+  const worst = quality.find(q => q.grade === 'low') ?? quality.find(q => q.grade === 'medium') ?? base.quality;
+  const reviewed = { ...base, quality: { ...worst, issues: [...new Set(quality.flatMap(q => q.issues))] } };
+  const suggestions = useMemo(() => rows.map((r,i) => bowl ? rows.findIndex((p,j) =>
+    j < i && (p.seg === r.seg || similar(source(r),r,source(p),p))) : -1), [res]);
+  if (!rows.length) return <Report res={res} seek={seek} />;
+  const assign = (index: number, id: number) => {
+    const next = ids.map((v,j) => j === index ? id : v);
+    setIds(next);
+    setActive(id > 0 ? id : next.find(v => v > 0) ?? 1);
+  };
+  return <>
+    <Panel title={bowl ? 'Review bowlers' : 'Review shots'} sub={bowl ? 'Replay each ball. Assign returning bowlers the same number. Similar actions are only clues.' : 'Exclude taps or resets before saving.'}>
+      <div className="row">
+        {bowl && rows.length > 1 && <button className="btn" onClick={() => { setIds(ids.map(v => v < 0 ? v : 1)); setActive(1); }}>One bowler for all kept balls</button>}
+        {bowl && groups.map(id => <button className="btn" key={id} aria-pressed={active === id} onClick={() => setActive(id)}>Bowler {id} · {ids.filter(v => v === id).length}</button>)}
+      </div>
+      <div className="row" style={{flexWrap:'wrap',marginBlock:12}}>
+        <label>Show <select value={filter} onChange={e=>setFilter(e.target.value)}>
+          <option value="all">All ({rows.length})</option>
+          {bowl && <option value="pending">Unassigned ({ids.filter(x=>!x).length})</option>}
+          {bowl && <option value="estimated">Estimated releases ({rows.filter(r=>r.releaseFrom==='stride').length})</option>}
+          <option value="active">{bowl?'Selected bowler':'Kept shots'} ({selected.length})</option>
+          <option value="excluded">Excluded ({ids.filter(x=>x<0).length})</option>
+        </select></label>
+        {filter!=='all' && <button className="btn" onClick={()=>setFilter('all')}>Clear filter</button>}
+      </div>
+      <div style={{maxHeight: 300, overflowY:'auto'}}>
+        {rows.map((r,i) => {
+          if ((filter==='pending' && ids[i]!==0) || (filter==='estimated' && r.releaseFrom!=='stride') ||
+            (filter==='active' && ids[i]!==active) || (filter==='excluded' && ids[i]>=0)) return null;
+          const t = r.events.find(e => e.key === (bowl ? 'br' : 'swing'))?.t ?? 0;
+          const match = suggestions[i];
+          const options = [...groups, (groups[groups.length-1] ?? 0) + 1];
+          return <div className="row" style={{flexWrap:'wrap', paddingBlock:6}} key={i}>
+            <button className="btn" onClick={() => seek(Math.max(0,t-1))}>{bowl ? 'Ball' : 'Shot'} {i+1} · {Math.floor(t/60)}:{String(Math.floor(t%60)).padStart(2,'0')}</button>
+            <select aria-label={'Assign event '+(i+1)} value={ids[i]} onChange={e => assign(i,Number(e.target.value))}>
+              {bowl ? <><option value={0}>Unassigned</option>{options.map(id => <option key={id} value={id}>Bowler {id}</option>)}</> : <option value={1}>Keep</option>}
+              <option value={-1}>{bowl ? 'Exclude walk-back / false alarm' : 'Exclude tap / reset'}</option>
+            </select>
+            {r.releaseFrom === 'stride' && <small>Estimated release · check replay</small>}
+            {match >= 0 && <small>{rows[match].seg === r.seg ? 'Same track as' : 'Similar action to'} ball {match+1}</small>}
+          </div>;
+        })}
+      </div>
+      {bowl && <p aria-live="polite">{ids.filter(v => !v).length} unassigned · {selected.length ? 'Showing bowler '+active : 'Assign a ball to see coaching'}</p>}
+      {!compatible && <p role="alert">Different arms or camera views detected. Split these balls or confirm the angle and arm above and analyse again.</p>}
+    </Panel>
+    {compatible && selected.length > 0 && <Report key={active+'-'+ids.join(',')} isolated={bowl && !single} res={{...res, a:reportFor(reviewed,selected), front:base.hand === 'R' ? 'L':'R'}} seek={seek} />}
+  </>;
+}
+
+function Report({ res, seek, isolated = false }: { isolated?: boolean; res: Result; seek: (t: number) => void }) {
   const { a } = res;
   const [repN, setRepN] = useState(1);
   const [saved, setSaved] = useState(false);
+  const [saveErr, setSaveErr] = useState(false);
+  // Sessions saved before this one, so it is never compared with itself.
+  const [past] = useState(loadHistory);
   const rep = a.reps.find((r) => r.n === repN) ?? a.reps[0];
   const q = a.quality;
   const what = a.role === 'bowl' ? (a.reps.length === 1 ? 'delivery' : 'deliveries') : a.reps.length === 1 ? 'shot' : 'shots';
@@ -381,59 +487,44 @@ function Report({ res, seek }: { res: Result; seek: (t: number) => void }) {
 
   return (
     <>
+      {!!a.reps.length && <Studio a={a} url={res.url} parts={res.parts} />}
       <Panel title="4. Report" sub={a.reps.length ? `${a.reps.length} ${what} · ${VIEW_LABEL[a.view]}${a.viewAuto ? ' (worked out)' : ''} · ${a.role === 'bowl' ? (a.hand === 'R' ? 'right-arm' : 'left-arm') : a.hand === 'R' ? 'right-handed' : 'left-handed'} · ${Math.round(q.fps)} frames a second` : `Nothing to measure yet · ${Math.round(q.fps)} frames a second`}
-        right={<span className="row"><button type="button" className="btn" disabled={saved || !a.reps.length} onClick={() => { saveSession(a, `${a.role === 'bowl' ? 'Bowling' : 'Batting'} ${new Date().toLocaleDateString('en-GB')}`); setSaved(true); window.dispatchEvent(new Event('nets-history')); }}>{saved ? 'Saved' : 'Save to my progress'}</button>
+        right={<span className="row"><button type="button" className="btn" disabled={isolated || saved || !a.reps.length} onClick={() => { const { kept } = trySave(a, `${a.role === 'bowl' ? 'Bowling' : 'Batting'} ${new Date().toLocaleDateString('en-GB')}`); setSaved(kept); setSaveErr(!kept); window.dispatchEvent(new Event('nets-history')); }}>{isolated ? 'Shared session · download only' : saved ? 'Saved' : 'Save to my progress'}</button>
           <button type="button" className="btn" disabled={!a.reps.length} onClick={download}>Download</button><button type="button" className="btn" onClick={() => window.print()}>Print</button></span>}>
+        {saveErr && <div className="notice" role="alert">This browser would not save the session: its storage is full or blocked. Use Download to keep it.</div>}
         <div className={`nets-quality ${q.grade}`}>
           <b>Clip quality: {CONF[q.grade]}</b>
           <span className="muted"> · player found in {Math.round(q.found * 100)}% of frames · joints {q.vis >= 0.7 ? 'clear' : q.vis >= 0.5 ? 'partly clear' : 'often hidden'}{Number.isFinite(q.size) ? (q.size > 1 ? ' · player is bigger than the frame' : ` · player fills ${Math.round(q.size * 100)}% of the frame height`) : ''}</span>
           {q.issues.length > 0 && <ul>{q.issues.map((s) => <li key={s}>{s}</li>)}</ul>}
         </div>
-        {a.findings.length > 0 && (
-          <div className="nets-findings">
-            {a.findings.map((f) => (
-              <div key={f.id} className={`nets-finding ${f.level}`}>
-                <div className="nets-finding-head"><span className="nets-tag">{LEVEL[f.level]}</span><b>{f.title}</b>
-                  {f.at != null && <button type="button" className="link-btn" onClick={() => seek(f.at!)}>Show me</button>}</div>
-                <p>{f.detail}</p>
-                {f.drill && <p className="nets-drill"><b>Drill:</b> {f.drill}</p>}
-              </div>
-            ))}
-          </div>
-        )}
-        {a.findings.length === 0 && a.reps.length > 0 && <p className="muted">No clear strengths or faults stood out in this clip. The measurements are below.</p>}
       </Panel>
+
+      {a.reps.length > 0 && (
+        <>
+
+          <p className="notice">{a.view === 'side' ? 'Side view · use a front or rear view to check sideways head movement.' : 'End view · film side-on to check stride length and knee bend.'} {a.role === 'bat' ? 'Swing timing follows the hands. Ball contact and bat speed are unverified.' : 'Release is estimated from body movement. Ball speed and line are unverified.'}</p>
+          {q.grade === 'low' || q.issues.some(x => x.includes('was a guess')) ? <p>Confirm the camera angle and playing hand. Keep the full body visible before using coaching advice.</p> : <CoachPanel analysis={a} history={isolated ? [] : past} onSeek={seek} />}
+          <SessionDashboard analysis={a} onSeek={seek} onRep={setRepN} />
+          <Panel title="Watch it with notes" sub={`Each ${a.role === 'bowl' ? 'ball' : 'shot'} slowed down, stopping where there is something to see.`}>
+            <AnnotatedVideo url={res.url} analysis={a} parts={res.parts} front={res.front} />
+          </Panel>
+        </>
+      )}
 
       {rep && (
         <Panel title={a.role === 'bowl' ? 'Delivery breakdown' : 'Shot breakdown'} sub={rep.kind ? `${rep.kind}${a.role === 'bat' ? ' shot' : ''}` : undefined}
           tools={a.reps.length > 1 ? <Seg label={a.role === 'bowl' ? 'Delivery' : 'Shot'} value={String(rep.n)} onChange={(v) => setRepN(+v)} options={a.reps.map((r) => [String(r.n), `${a.role === 'bowl' ? 'Ball' : 'Shot'} ${r.n}`])} /> : undefined}>
           <Moments rep={rep} res={res} seek={seek} />
           <Metrics rep={rep} seek={seek} />
+          {!!rep.missing?.length && (
+            <details className="nets-missing"><summary>Not measured this time ({rep.missing.length})</summary>
+              <ul>{rep.missing.map((x) => <li key={x.key}><b>{x.label}.</b> {x.why}</li>)}</ul></details>
+          )}
           <Trace rep={rep} res={res} />
-        </Panel>
-      )}
-
-      {a.consistency.length > 0 && (
-        <Panel title="Consistency across the clip" sub={`How much each measurement changed from one ${a.role === 'bowl' ? 'ball' : 'shot'} to the next. Repeatable technique is one of the clearest marks of a good player.`}>
-          <table className="tbl nets-tbl">
-            <thead><tr><th className="l">Measurement</th><th>Average</th><th>Spread (±1 SD)</th><th>Reps</th></tr></thead>
-            <tbody>{a.consistency.map((c) => <tr key={c.key}><td className="l">{c.label}</td><td className="mono">{fmtVal(c.key, c.mean, a.heightM)}</td><td className="mono">{Number.isFinite(c.sd) ? `±${fmtVal(c.key, c.sd, a.heightM, true)}` : '–'}</td><td className="mono">{c.n}</td></tr>)}</tbody>
-          </table>
         </Panel>
       )}
     </>
   );
-}
-
-/** A plain number for the consistency table, with the unit the metric uses. */
-function fmtVal(key: string, v: number, hm?: number, spread = false): string {
-  if (!Number.isFinite(v)) return '–';
-  if (['stride', 'releaseH', 'footLine', 'headFall', 'base', 'headKnee', 'headFlow', 'headFoot'].includes(key)) return hm ? `${(v * hm * 100).toFixed(0)} cm` : `${(v * 100).toFixed(spread ? 1 : 0)}% ht`;
-  if (key === 'runup') return hm ? `${(v * hm * 3.6).toFixed(1)} km/h` : `${v.toFixed(2)} ht/s`;
-  if (key === 'handSpeed') return hm ? `${(v * hm).toFixed(1)} m/s` : `${v.toFixed(2)} ht/s`;
-  if (['ffcToBr', 'setSync', 'trigToSwing'].includes(key)) return `${Math.round(v)} ms`;
-  if (key === 'frontArm' || key === 'backlift' || key === 'finish') return v.toFixed(2);
-  return `${v.toFixed(spread ? 1 : 0)}°`;
 }
 
 function Moments({ rep, res, seek }: { rep: Rep; res: Result; seek: (t: number) => void }) {
@@ -449,13 +540,13 @@ function Moments({ rep, res, seek }: { rep: Rep; res: Result; seek: (t: number) 
       const out: Record<string, string> = {};
       for (const e of rep.events) {
         if (!live) return;
-        v.currentTime = res.start + e.t / res.timeScale;
+        v.currentTime = e.t;
         await new Promise((r) => v.addEventListener('seeked', r, { once: true }));
         const s = Math.min(1, 360 / v.videoHeight);
         c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s);
         const ctx = c.getContext('2d')!;
         ctx.drawImage(v, 0, 0, c.width, c.height);
-        drawFrame(ctx, res.k, e.i, s, res.a.role, res.front);
+        drawFrame(ctx, res.parts[rep.seg ?? 0].k, e.i, s, res.a.role, res.front);
         out[e.key] = c.toDataURL('image/jpeg', 0.82);
         setThumbs({ ...out });
       }
@@ -468,7 +559,7 @@ function Moments({ rep, res, seek }: { rep: Rep; res: Result; seek: (t: number) 
         <li key={e.key}>
           <button type="button" className="nets-moment" onClick={() => seek(e.t)}>
             {thumbs[e.key] ? <img src={thumbs[e.key]} alt="" /> : <span className="nets-thumb-wait" />}
-            <b>{e.label}</b><span className="mono muted">{(e.t * 1000).toFixed(0)} ms</span>
+            <b>{e.label}</b><span className="mono muted">{e.t.toFixed(2)} s</span>
           </button>
         </li>
       ))}
@@ -494,7 +585,7 @@ function Band({ m }: { m: Metric }) {
 function Metrics({ rep, seek }: { rep: Rep; seek: (t: number) => void }) {
   if (!rep.metrics.length) return <p className="muted">No measurements could be read for this one. See the clip quality notes above.</p>;
   return (
-    <table className="tbl nets-tbl">
+    <div className="tbl-wrap" role="region" aria-label="Measurements" tabIndex={0}><table className="tbl nets-tbl">
       <thead><tr><th className="l">Measurement</th><th>Value</th><th className="l">Range</th><th>Confidence</th><th /></tr></thead>
       <tbody>
         {rep.metrics.map((m) => (
@@ -507,15 +598,16 @@ function Metrics({ rep, seek }: { rep: Rep; seek: (t: number) => void }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
 /** The one curve that tells the story of the action: front knee for bowlers, hand speed for batters. */
 function Trace({ rep, res }: { rep: Rep; res: Result }) {
-  const { k, a } = res;
+  const { a } = res;
+  const { k } = res.parts[rep.seg ?? 0];
   const first = rep.events[0], last = rep.events[rep.events.length - 1];
-  const from = k.at(first.t - (a.role === 'bowl' ? 0.3 : 0.2)), to = k.at(last.t);
+  const from = k.at(k.t[first.i] - (a.role === 'bowl' ? 0.3 : 0.2)), to = last.i;
   const data = useMemo(() => {
     const f = J(res.front);
     if (a.role === 'bowl') return Array.from({ length: to - from + 1 }, (_, n) => angle(k, f.hip, f.knee, f.ank, from + n));
@@ -549,26 +641,11 @@ function Trace({ rep, res }: { rep: Rep; res: Result }) {
   );
 }
 
-function History({ role }: { role: Role }) {
-  const [list, setList] = useState<Session[]>(() => loadHistory());
+/** Saved sessions, kept up to date when one is saved above. */
+function MyProgress() {
+  const [list, setList] = useState(loadHistory);
   useEffect(() => { const on = () => setList(loadHistory()); window.addEventListener('nets-history', on); return () => window.removeEventListener('nets-history', on); }, []);
-  const mine = list.filter((s) => s.role === role);
-  if (!mine.length) return null;
-  const keys = [...new Set(mine.flatMap((s) => Object.keys(s.m)))].slice(0, 7);
-  return (
-    <Panel title="My progress" sub="Saved in this browser only. Compare clips filmed from the same angle.">
-      <div className="tbl-wrap" role="region" aria-label="My progress" tabIndex={0}>
-        <table className="tbl nets-tbl">
-          <thead><tr><th className="l">Date</th><th>Camera</th>{keys.map((k) => <th key={k}>{mine.find((s) => s.m[k])?.m[k].l}</th>)}<th /></tr></thead>
-          <tbody>{mine.map((s) => (
-            <tr key={s.id}><td className="l">{new Date(s.at).toLocaleDateString('en-GB')}</td><td>{VIEW_LABEL[s.view]}</td>
-              {keys.map((k) => <td key={k} className="mono">{s.m[k]?.t ?? '–'}</td>)}
-              <td><button type="button" className="link-btn" onClick={() => { removeSession(s.id); setList(loadHistory()); }}>Remove</button></td></tr>
-          ))}</tbody>
-        </table>
-      </div>
-    </Panel>
-  );
+  return <Progress history={list} onRemove={(id) => { removeSession(id); setList(loadHistory()); }} />;
 }
 
 function FilmingGuide({ role }: { role: Role }) {
@@ -596,7 +673,7 @@ function Method({ role }: { role: Role }) {
     <details className="panel nets-method">
       <summary><b>How it works, and its limits</b></summary>
       <div className="prose">
-        <p>The video is read frame by frame in your browser by Google's MediaPipe Pose Landmarker (the BlazePose GHUM model), which places 33 points on the body in each frame. Short gaps are filled, and each joint is smoothed with a zero-lag Butterworth filter, the standard filter in sports biomechanics, with a cutoff to suit how fast that joint moves. Distances are read against the player's own height in the picture, so they work at any zoom.</p>
+        <p>The video is read frame by frame in your browser by a pose model. The most accurate setting finds the people with YOLOX, then RTMPose places 26 points on the player's body. The other settings use Google's MediaPipe, which places 33. Short gaps are filled, and each joint is smoothed with a zero-lag Butterworth filter, the standard filter in sports biomechanics, with a cutoff to suit how fast that joint moves. Distances are read against the player's own height in the picture, so they work at any zoom.</p>
         <p>{role === 'bowl'
           ? 'Each delivery is found from the bowling hand\'s speed. Release is the top of the arm\'s circle; front- and back-foot landings are where each foot stops in the picture and settles on the ground. The front-knee groups follow Portus and colleagues (2004). The mixed-action check uses the shoulder counter-rotation and hip–shoulder lines described by Elliott and colleagues, with the usual guide of about 30°.'
           : 'Each shot is found from the speed of the hands. The stance is the stillest moment before it, the trigger is the first clear foot movement, the stride foot lands when it stops, the top of the backlift is the highest point of the hands, and the swing peak is the fastest point of the hands, close to contact.'}</p>
