@@ -2,6 +2,7 @@
 // filters each joint with a cutoff that suits how fast it moves, and estimates the player's height in pixels
 // frame by frame so every distance can be read in body heights (or metres when the player gives a height).
 import { fillGaps, lowpass, median, quantile, rollingQuantile } from './signal.ts';
+import { fixSwaps } from './swaps.ts';
 import { LM, N_LM } from './types.ts';
 import type { RawTrack, Side } from './types.ts';
 
@@ -30,11 +31,23 @@ export class Kin {
   readonly fps: number;
   readonly w: number;
   readonly h: number;
-  /** Filtered image coordinates in pixels, NaN where missing. */
+  /** Filtered image coordinates in pixels, NaN where missing. Use these for drawing and for angles. */
   readonly X: Float64Array[] = [];
   readonly Y: Float64Array[] = [];
+  /**
+   * The same points with the camera's own movement taken out (a broadcast or phone camera following the
+   * player), so a planted foot stays still. Use these for anything about speed or travel. Equal to X and Y
+   * when the camera did not move or the engine did not measure it.
+   */
+  readonly SX: Float64Array[] = [];
+  readonly SY: Float64Array[] = [];
+  /** Cumulative camera offset per frame in pixels (image content shift since the first frame). */
+  readonly camX: Float64Array;
+  readonly camY: Float64Array;
   /** Raw visibility per joint (0 where the player was not found). */
   readonly V: Float64Array[] = [];
+  /** Whether the pose model gave a 3D estimate at all. */
+  readonly has3d: boolean;
   /** Filtered world coordinates in metres (pose model's 3D estimate). */
   readonly WX: Float64Array[] = [];
   readonly WY: Float64Array[] = [];
@@ -42,15 +55,26 @@ export class Kin {
   /** Player's standing height in pixels, per frame. */
   readonly stature: Float64Array;
   readonly found: Float64Array;
+  /** How many left/right limb mix-ups were undone (see swaps.ts). */
+  readonly swapped: number;
 
   constructor(track: RawTrack) {
-    const fr = track.frames;
+    // Undo left/right mix-ups from the pose model before anything else reads the limbs.
+    const { frames: fr, swapped } = fixSwaps(track.frames);
+    this.swapped = swapped;
     this.n = fr.length;
     this.fps = track.fps;
     this.w = track.w; this.h = track.h;
     this.t = Float64Array.from(fr.map((f) => f.t));
     this.found = Float64Array.from(fr.map((f) => (f.img ? 1 : 0)));
     const maxGap = Math.max(1, Math.round(0.12 * track.fps));
+    const cam = (track as RawTrack & { cam?: Float32Array }).cam;
+    this.camX = new Float64Array(this.n); this.camY = new Float64Array(this.n);
+    if (cam && cam.length >= 2 * this.n) for (let i = 0; i < this.n; i++) { this.camX[i] = cam[2 * i]; this.camY[i] = cam[2 * i + 1]; }
+    // A model with no 3D estimate fills it with zeros. Those are not positions: read as such they became
+    // confident-looking 0° angles.
+    const flat = fr.map((f) => !f.world || f.world.every((q) => q === 0));
+    this.has3d = flat.some((q) => !q);
     for (let j = 0; j < N_LM; j++) {
       const x = new Float64Array(this.n).fill(NaN), y = new Float64Array(this.n).fill(NaN), v = new Float64Array(this.n);
       const wx = new Float64Array(this.n).fill(NaN), wy = new Float64Array(this.n).fill(NaN), wz = new Float64Array(this.n).fill(NaN);
@@ -59,12 +83,13 @@ export class Kin {
         if (!im) continue;
         v[i] = im[j * 3 + 2];
         if (v[i] < MIN_VIS) continue;
-        x[i] = im[j * 3]; y[i] = im[j * 3 + 1];
-        if (wo) { wx[i] = wo[j * 3]; wy[i] = wo[j * 3 + 1]; wz[i] = wo[j * 3 + 2]; }
+        x[i] = im[j * 3] - this.camX[i]; y[i] = im[j * 3 + 1] - this.camY[i];
+        if (wo && !flat[i]) { wx[i] = wo[j * 3]; wy[i] = wo[j * 3 + 1]; wz[i] = wo[j * 3 + 2]; }
       }
       const fc = cutoff(j);
-      this.X.push(lowpass(fillGaps(x, maxGap), fc, track.fps));
-      this.Y.push(lowpass(fillGaps(y, maxGap), fc, track.fps));
+      const sx = lowpass(fillGaps(x, maxGap), fc, track.fps), sy = lowpass(fillGaps(y, maxGap), fc, track.fps);
+      this.SX.push(sx); this.SY.push(sy);
+      this.X.push(sx.map((v, i) => v + this.camX[i])); this.Y.push(sy.map((v, i) => v + this.camY[i]));
       this.V.push(v);
       this.WX.push(lowpass(fillGaps(wx, maxGap), Math.min(fc, 10), track.fps));
       this.WY.push(lowpass(fillGaps(wy, maxGap), Math.min(fc, 10), track.fps));
@@ -84,10 +109,11 @@ export class Kin {
   y(j: number, i: number) { return this.Y[j][i]; }
   ok(j: number, i: number) { return Number.isFinite(this.X[j][i]) && Number.isFinite(this.Y[j][i]); }
 
-  /** Midpoint of two joints as a series. */
-  mid(a: number, b: number): { x: Float64Array; y: Float64Array } {
+  /** Midpoint of two joints as a series, in image coordinates (or camera-stabilised with stable = true). */
+  mid(a: number, b: number, stable = false): { x: Float64Array; y: Float64Array } {
+    const X = stable ? this.SX : this.X, Y = stable ? this.SY : this.Y;
     const x = new Float64Array(this.n), y = new Float64Array(this.n);
-    for (let i = 0; i < this.n; i++) { x[i] = (this.X[a][i] + this.X[b][i]) / 2; y[i] = (this.Y[a][i] + this.Y[b][i]) / 2; }
+    for (let i = 0; i < this.n; i++) { x[i] = (X[a][i] + X[b][i]) / 2; y[i] = (Y[a][i] + Y[b][i]) / 2; }
     return { x, y };
   }
 

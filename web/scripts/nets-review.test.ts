@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { reportFor, similar } from '../src/nets/core/review.ts';
+const a = {role:'bowl',hand:'R',view:'front',findings:[{title:'foreign'}]};
+const r = {n:4,seg:3,releaseFrom:'arm',events:[],metrics:['armAngle','sideBend','headFall'].map(key=>({key,value:0,conf:'high',label:key}))};
+assert.ok(similar(a,r,a,r));
+assert.ok(!similar(a,r,{...a,hand:'L'},r));
+assert.ok(!similar(a,r,a,{...r,releaseFrom:'stride'}));
+assert.ok(!similar(a,r,a,{...r,metrics:r.metrics.slice(1)}));
+const out = reportFor(a,[r]);
+assert.equal(out.reps[0].n,1);
+assert.equal(out.reps[0].seg,3);
+assert.equal(r.n,4);
+assert.equal(out.consistency.length,0);
+assert.ok(!out.findings.some(f=>f.title==='foreign'));

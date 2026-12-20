@@ -51,7 +51,7 @@ export function coach(role: Role, reps: Rep[]): Finding[] {
     if (tf) {
       if (tf.value < 15) push({ id: 'trunk', level: 'watch', title: 'Little drive over the front leg', detail: `Your upper body tips forward ${Math.round(tf.value)}° from landing to release. Getting more of the chest over the front leg adds pace.`, basis: ['trunkFlex'], at: tf.at,
         drill: 'Bowl from a short run-up and finish with your chest over your front thigh; hold the finish for two seconds.' });
-      else if (tf.value >= 25) push({ id: 'trunk', level: 'good', title: 'Strong trunk drive', detail: `${Math.round(tf.value)}° of trunk flexion from landing to release.`, basis: ['trunkFlex'], at: tf.at });
+      else if (tf.value >= 25) push({ id: 'trunk', level: 'good', title: 'Strong trunk drive', detail: `Your chest drives ${Math.round(tf.value)}° forward over the front leg between landing and release, which helps you bowl quicker.`, basis: ['trunkFlex'], at: tf.at });
     }
     const st = g('stride');
     if (st && st.conf !== 'low') {
@@ -106,7 +106,7 @@ export function coach(role: Role, reps: Rep[]): Finding[] {
     if (eyes && eyes.value > 15) push({ id: 'eyes', level: 'watch', title: 'Head tilted', detail: `Your eye line is ${Math.round(eyes.value)}° off level. Level eyes judge line and length best.`, basis: ['eyesStance', 'eyesSwing'], at: eyes.at,
       drill: 'Stance in front of a mirror with a horizontal line taped on it; keep both eyes level with the line.' });
     const hfo = g('headFoot');
-    if (hfo && hfo.value > 0.1) push({ id: 'line', level: 'fix', title: 'Head outside the line of the front foot', detail: 'Seen down the pitch, your head is well to the side of your front foot near contact, so you are playing away from the line of the ball.', basis: ['headFoot'], at: hfo.at,
+    if (hfo && hfo.value > 0.1) push({ id: 'line', level: 'fix', title: 'Head outside the line of the front foot', detail: 'Seen down the pitch, your head is well to the side of your front foot near contact, but this view cannot confirm the line of the ball. Compare similar feeds.', basis: ['headFoot'], at: hfo.at,
       drill: 'Throw-downs on a line of tape: step onto the tape with the head over the front foot and play straight.' });
     const lean = g('sideLean');
     if (lean && lean.value > 25) push({ id: 'lean', level: 'watch', title: 'Falling over', detail: `Your trunk leans ${Math.round(lean.value)}° sideways at the swing.`, basis: ['sideLean'], at: lean.at, drill: 'Hold your finish for three seconds after every throw-down.' });
@@ -115,5 +115,7 @@ export function coach(role: Role, reps: Rep[]): Finding[] {
       drill: 'Hold the finish for three seconds after each drive; if you cannot, shorten the stride a little.' });
   }
   const rank = { safety: 0, fix: 1, watch: 2, good: 3 } as const;
-  return f.sort((a, b) => rank[a.level] - rank[b.level]);
+  // No advice from a rough number. A possible mixed action still shows, worded as something to check.
+  return f.filter((x) => x.id === 'mixed' || sure(x.basis.map(g).find(Boolean)))
+    .sort((a, b) => rank[a.level] - rank[b.level]);
 }

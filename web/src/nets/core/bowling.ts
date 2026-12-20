@@ -1,17 +1,20 @@
 // Fast and spin bowling: finds each delivery in the clip, its key moments (back-foot contact, front-foot
 // contact, release) and reads the measurements coaches and biomechanists use, for the camera angle given.
 import { angle, fromVertical, J, Kin, leanX } from './kin.ts';
-import { argmin, deriv, mean, median, peaks, quantile, speed2 } from './signal.ts';
+import { deriv, mean, median, peaks, quantile, speed2 } from './signal.ts';
 import { LM, other } from './types.ts';
 import type { Confidence, Event, Metric, Rep, Side, View } from './types.ts';
 
 type Ctx = { k: Kin; arm: Side; view: View; dir: number; heightM?: number };
 
+/** Why an arm measurement is left out: shown to the player in place of a number. */
+export const ARM_BLUR = 'The bowling arm was a blur at release in this video, so its position could not be read. Film at 60 frames a second or more, closer to the bowler.';
+
 /** Bowling arm: the wrist that moves fastest while it is above its shoulder. */
 export function bowlingArm(k: Kin): { arm: Side; sure: boolean } {
   const score = (s: Side) => {
     const j = J(s);
-    const sp = speed2(k.X[j.wr], k.Y[j.wr], k.t);
+    const sp = speed2(k.SX[j.wr], k.SY[j.wr], k.t);
     let best = 0;
     for (let i = 0; i < k.n; i++) {
       if (!(k.Y[j.wr][i] < k.Y[j.sh][i])) continue;
@@ -27,36 +30,105 @@ export function bowlingArm(k: Kin): { arm: Side; sure: boolean } {
 /** Bowling wrist speed in statures per second. */
 function wristSpeed(k: Kin, arm: Side) {
   const j = J(arm);
-  const sp = speed2(k.X[j.wr], k.Y[j.wr], k.t);
+  const sp = speed2(k.SX[j.wr], k.SY[j.wr], k.t);
   return sp.map((v, i) => v / k.stature[i]);
 }
 
-/** Release frames, one per delivery. Deliveries are at least 2.5 s apart. */
-export function findReleases(k: Kin, arm: Side): number[] {
-  const sp = wristSpeed(k, arm);
-  let top = 0;
-  for (const v of sp) if (v > top) top = v;
-  const thr = Math.max(2.5, 0.45 * top);
-  const pk = peaks(sp, thr, Math.round(2.5 * k.fps));
+/** How a release was found: from the bowling arm itself, or from the delivery stride when the arm was a blur. */
+export type ReleaseHow = 'arm' | 'stride';
+
+/**
+ * Release frames, one per delivery, deliveries at least 2.5 s apart.
+ *
+ * Real footage taught two things the simulated tests could not. At 25–30 frames a second the arm pumping in
+ * the run-up looks as fast on screen as the arm at release, so "fastest wrist" picks the run-up. And from
+ * a distance the bowling arm at release is a motion blur the pose model cannot place, while the legs and
+ * trunk stay clear. So each delivery is found from the delivery stride (the legs), and release is read
+ * from the arm only when the arm is clearly seen going over the top just after the front foot lands;
+ * otherwise it is put a typical 0.1 s after front-foot landing and marked as estimated.
+ */
+export function findReleasesHow(k: Kin, arm: Side): { i: number; how: ReleaseHow }[] {
   const j = J(arm);
-  // Release is close to the top of the arm's circle: take the highest wrist point near the speed peak.
-  return pk.map((p) => {
-    const w = Math.round(0.12 * k.fps);
-    const hi = argmin(k.Y[j.wr], p - w, p + w);
-    return hi >= 0 ? hi : p;
-  }).filter((i) => k.Y[j.wr][i] < k.Y[j.sh][i]);
+  const sp = wristSpeed(k, arm);
+  const sep = 2.5 * k.fps;
+  // 1. Delivery strides: feet far apart along the ground while the body is still travelling.
+  const lA = J('L').ank, rA = J('R').ank;
+  const hip = k.mid(LM.lHip, LM.rHip, true);
+  const spread = new Float64Array(k.n).fill(NaN);
+  for (let i = 0; i < k.n; i++) {
+    const d = Math.hypot(k.SX[lA][i] - k.SX[rA][i], k.SY[lA][i] - k.SY[rA][i]) / k.stature[i];
+    if (Number.isFinite(d)) spread[i] = d;
+  }
+  const travel = (i: number) => {
+    const a = k.at(k.t[i] - 0.4);
+    return Math.abs(hip.x[i] - hip.x[a]) / k.stature[i] + Math.abs(k.stature[i] / k.stature[a] - 1) * 2;
+  };
+  const strides = peaks(spread, 0.45, Math.round(0.6 * k.fps)).filter((i) => travel(i) > 0.25);
+  // 2. Arm over the top: the bowling wrist at a high point above the head, moving fast around it.
+  const over: number[] = [];
+  for (let i = 1; i < k.n - 1; i++) {
+    const up = (k.Y[LM.nose][i] - k.Y[j.wr][i]) / k.stature[i];
+    if (!(up > 0.08) || !(k.V[j.wr][i] >= 0.5)) continue;
+    if (!(k.Y[j.wr][i] <= k.Y[j.wr][i - 1] && k.Y[j.wr][i] <= k.Y[j.wr][i + 1])) continue;
+    const w = Math.max(1, Math.round(0.08 * k.fps));
+    let fast = 0;
+    for (let q = Math.max(0, i - w); q <= Math.min(k.n - 1, i + w); q++) if (sp[q] > fast) fast = sp[q];
+    if (fast > 2) over.push(i);
+  }
+  const out: { i: number; how: ReleaseHow }[] = [];
+  const near = (i: number) => out.some((r) => Math.abs(r.i - i) < sep);
+  // Strides first. The widest step can be the delivery stride or, for a spinner, the step after release, so
+  // the front-foot landing is found first (from a provisional release just after the widest step) and the
+  // release is then looked for from landing onwards: never before it, which also rules out the arms-up
+  // "coil" at back-foot landing.
+  const ctx0: Ctx = { k, arm, view: 'side', dir: 1 };
+  for (const s of strides) {
+    // A walking step alone cannot establish a delivery. Look for either wrist rising above shoulder level.
+    let raised = false;
+    for (let q = Math.max(0, s - Math.round(0.45 * k.fps)); q <= Math.min(k.n - 1, s + Math.round(0.3 * k.fps)); q++) {
+      if (k.Y[LM.lWr][q] < k.Y[LM.lSh][q] || k.Y[LM.rWr][q] < k.Y[LM.rSh][q]) raised = true;
+    }
+    if (!raised) continue;
+    const guess = Math.min(k.n - 1, s + Math.round(0.1 * k.fps));
+    const ffc0 = bowlingEvents(ctx0, guess).find((e) => e.key === 'ffc')?.i;
+    const landing = ffc0 ?? Math.max(0, s - Math.round(0.3 * k.fps));
+    // A peak just before the wide step can be the raised front arm. Keep earlier
+    // landings for spinners whose widest step comes in the follow-through.
+    const from = over.some((i) => i >= landing && i < s && s - i <= 0.1 * k.fps) ? s : landing;
+    const hi = Math.min(k.n - 1, from + Math.round(0.3 * k.fps));
+    const arms = over.filter((i) => i >= from && i <= hi);
+    const i = arms.length ? arms.reduce((a, b) => ((k.Y[LM.nose][b] - k.Y[j.wr][b]) / k.stature[b] > (k.Y[LM.nose][a] - k.Y[j.wr][a]) / k.stature[a] ? b : a))
+      : Math.min(k.n - 1, from + Math.round(0.1 * k.fps));
+    if (!near(i)) out.push({ i, how: arms.length ? 'arm' : 'stride' });
+  }
+  // Then any clear arm-over-the-top with no stride seen (legs out of frame): keep the highest in each 2.5 s.
+  const spare = over.filter((i) => !near(i)).sort((a, b) => k.Y[j.wr][a] - k.Y[j.wr][b]);
+  for (const i of spare) if (!near(i) && sp[i] >= 0 && (k.Y[LM.nose][i] - k.Y[j.wr][i]) / k.stature[i] > 0.15) out.push({ i, how: 'arm' });
+  return out.sort((a, b) => a.i - b.i);
 }
 
-/** Camera angle from the run-up: across the frame means side-on; growing or shrinking means end-on. */
+/** Release frames only (see findReleasesHow). */
+export function findReleases(k: Kin, arm: Side): number[] {
+  return findReleasesHow(k, arm).map((r) => r.i);
+}
+
+/**
+ * Camera angle for a bowler. Running across the frame means side-on. Otherwise the shoulders tell front from
+ * behind: facing the camera, the player's left shoulder is on the right of the picture. Growing or shrinking
+ * in the frame settles what is left; on its own it fails, because the last strides change size very little.
+ */
 export function bowlingView(k: Kin, br: number): { view: View; dir: number; sure: boolean } {
   const a = k.at(k.t[br] - 1.0), b = k.at(k.t[br] - 0.2);
-  const hip = k.mid(LM.lHip, LM.rHip);
+  const hip = k.mid(LM.lHip, LM.rHip, true);
   const dx = (hip.x[b] - hip.x[a]) / median(k.stature.subarray(a, b + 1));
-  const grow = k.stature[b] / k.stature[a];
+  const grow = Math.log(k.stature[b] / k.stature[a]);
   const dir = Math.sign(hip.x[b] - hip.x[a]) || 1;
-  if (Number.isFinite(dx) && Math.abs(dx) > 0.5 && grow > 0.8 && grow < 1.25) return { view: 'side', dir, sure: Math.abs(dx) > 1 };
-  if (grow >= 1.12) return { view: 'front', dir, sure: grow > 1.25 };
-  if (grow <= 0.89) return { view: 'behind', dir, sure: grow < 0.8 };
+  const order: number[] = [];
+  for (let i = a; i <= br; i++) { const o = (k.X[LM.lSh][i] - k.X[LM.rSh][i]) / k.stature[i]; if (Number.isFinite(o)) order.push(o); }
+  const turn = order.length ? median(order) : 0;
+  if (Number.isFinite(dx) && Math.abs(dx) > 0.75 && Math.abs(dx) > 4 * Math.abs(grow || 0)) return { view: 'side', dir, sure: Math.abs(dx) > 1 };
+  if (Math.abs(turn) > 0.07) return { view: turn > 0 ? 'front' : 'behind', dir, sure: !(grow * turn < 0 && Math.abs(grow) > 0.15) };
+  if (Math.abs(grow) > 0.11) return { view: grow > 0 ? 'front' : 'behind', dir, sure: Math.abs(grow) > 0.22 };
   return { view: 'side', dir, sure: false };
 }
 
@@ -66,13 +138,13 @@ function foot(k: Kin, s: Side) {
   const x = new Float64Array(k.n), y = new Float64Array(k.n);
   for (let i = 0; i < k.n; i++) {
     let sx = 0, sy = 0, c = 0;
-    for (const p of [j.ank, j.heel, j.toe]) if (k.ok(p, i)) { sx += k.X[p][i]; sy += k.Y[p][i]; c++; }
+    for (const p of [j.ank, j.heel, j.toe]) if (k.ok(p, i)) { sx += k.SX[p][i]; sy += k.SY[p][i]; c++; }
     x[i] = c ? sx / c : NaN; y[i] = c ? sy / c : NaN;
   }
   const sp = speed2(x, y, k.t).map((v, i) => v / k.stature[i]);
   // Lowest point of the foot (largest y), for ground level.
   const low = new Float64Array(k.n);
-  for (let i = 0; i < k.n; i++) low[i] = Math.max(...[j.ank, j.heel, j.toe].map((p) => (k.ok(p, i) ? k.Y[p][i] : -Infinity)));
+  for (let i = 0; i < k.n; i++) low[i] = Math.max(...[j.ank, j.heel, j.toe].map((p) => (k.ok(p, i) ? k.SY[p][i] : -Infinity)));
   return { x, y, sp, low };
 }
 
@@ -144,7 +216,12 @@ function confFor(k: Kin, joints: number[], i: number, viewOk: boolean, fpsNeed =
   const v = Math.min(...joints.map((j) => k.V[j][i]));
   if (!viewOk) return { conf: 'low', why: 'This camera angle is not the right one for this measurement.' };
   if (!(v >= 0.5)) return { conf: 'low', why: 'Some of these joints were hard to see in that frame.' };
+  // A joint is placed to within a few pixels at best, so a small player on screen means wide error bars on
+  // every angle: about ±10° for a player 130 px tall.
+  const px = k.stature[i];
+  if (px < 90) return { conf: 'low', why: `The player is only about ${Math.round(px)} pixels tall in this video, too small to read angles reliably. Film closer or zoom in.` };
   if (fpsNeed && k.fps < fpsNeed) return { conf: 'medium', why: `At ${Math.round(k.fps)} frames a second this moment can be out by up to ${Math.round(1000 / k.fps)} ms.` };
+  if (px < 220) return { conf: 'medium', why: `The player is about ${Math.round(px)} pixels tall, so angles can be out by 5–10°. Closer footage reads more precisely.` };
   return v >= 0.75 ? { conf: 'high' } : { conf: 'medium', why: 'The joints were only partly clear.' };
 }
 
@@ -171,11 +248,12 @@ function openness2d(k: Kin, a: number, b: number, i: number, full: number): numb
   return (Math.asin(Math.min(1, w / full)) * 180) / Math.PI;
 }
 
-export function bowlingMetrics(c: Ctx, ev: Event[]): { metrics: Metric[]; kind?: string } {
+export function bowlingMetrics(c: Ctx, ev: Event[], how: ReleaseHow = 'arm'): { metrics: Metric[]; kind?: string; missing?: { key: string; label: string; why: string }[] } {
   const { k, arm, view, dir } = c;
   const E = (key: string) => ev.find((e) => e.key === key)?.i ?? -1;
   const bfc = E('bfc'), ffc = E('ffc'), br = E('br');
   const f = J(other(arm)), b = J(arm);
+  const missing: { key: string; label: string; why: string }[] = [];
   const m: Metric[] = [];
   const side = view === 'side', end = !side;
   const hm = c.heightM;
@@ -214,14 +292,17 @@ export function bowlingMetrics(c: Ctx, ev: Event[]): { metrics: Metric[]; kind?:
   if (bfc >= 0 && ffc >= 0 && side) {
     // Read each foot once it has settled (40 ms after landing), not at the blurred instant of contact.
     const fs = Math.min(br, k.at(k.t[ffc] + 0.04)), bs = Math.min(ffc, k.at(k.t[bfc] + 0.04));
-    const s = Math.abs(k.X[f.ank][fs] - k.X[b.ank][bs]) / k.stature[ffc];
+    const s = Math.abs(k.SX[f.ank][fs] - k.SX[b.ank][bs]) / k.stature[ffc];
     const cs = confFor(k, [f.ank, b.ank], ffc, side);
-    if (Number.isFinite(s)) m.push({ key: 'stride', label: 'Delivery stride', value: s, text: len(s), conf: cs.conf, confWhy: cs.why, at: k.t[ffc],
+    // Nobody bowls with a stride this short: the camera is not side-on, or a foot landing was misread.
+    const real = s >= 0.3 || !Number.isFinite(s);
+    if (!real) missing.push({ key: 'stride', label: 'Delivery stride', why: 'It came out impossibly short, so the camera is probably not side-on. Check the camera setting above.' });
+    if (Number.isFinite(s) && real) m.push({ key: 'stride', label: 'Delivery stride', value: s, text: len(s), conf: cs.conf, confWhy: cs.why, at: k.t[ffc],
       help: 'Distance from the back foot at landing to the front foot at landing. Very short strides cut pace; very long ones make it hard to get over a firm front leg.',
       band: { lo: 0.7, hi: 0.9, label: 'commonly cited' } });
     if (bfc > 0) {
       const a = k.at(k.t[bfc] - 0.35), z = k.at(k.t[bfc] - 0.05);
-      const v = deriv(hip.x, k.t);
+      const v = deriv(k.mid(LM.lHip, LM.rHip, true).x, k.t);
       const sp = mean(Array.from(v.subarray(a, z + 1)).map((x, i) => Math.abs(x) / k.stature[a + i]));
       if (Number.isFinite(sp) && z - a >= 2) m.push({ key: 'runup', label: 'Run-up speed into the crease', value: sp,
         text: hm ? `${(sp * hm * 3.6).toFixed(1)} km/h` : `${sp.toFixed(1)} heights/s`, conf: 'medium', confWhy: 'Needs a camera that does not move or zoom during the run-up.', at: k.t[z],
@@ -229,11 +310,17 @@ export function bowlingMetrics(c: Ctx, ev: Event[]): { metrics: Metric[]; kind?:
     }
   }
 
-  if (br >= 0) {
+  // The arm at release must have been seen above the shoulder, clearly, for any arm number to mean anything.
+  const armSeen = br >= 0 && how === 'arm' && k.V[b.wr][br] >= 0.5 && k.Y[b.wr][br] < k.Y[b.sh][br];
+  if (br >= 0 && !armSeen) {
+    for (const [key, label] of [['releaseH', 'Release height'], ['armAngle', side ? 'Arm at release, past vertical' : 'Arm slot at release'], ['ffcToBr', 'Landing to release']])
+      missing.push({ key, label, why: ARM_BLUR });
+  }
+  if (br >= 0 && armSeen) {
     const groundY = Math.max(foot(k, other(arm)).low[br], foot(k, arm).low[br]);
     const rh = (groundY - k.Y[b.wr][br]) / k.stature[br];
     const cr = confFor(k, [b.wr, f.ank], br, true, 60);
-    if (Number.isFinite(rh)) m.push({ key: 'releaseH', label: 'Release height', value: rh, text: len(rh), conf: end ? (cr.conf === 'high' ? 'medium' : cr.conf) : cr.conf, confWhy: cr.why, at: k.t[br],
+    if (Number.isFinite(rh)) m.push({ key: 'releaseH', label: 'Release height', value: rh, text: len(rh), conf: end ? 'low' : cr.conf, confWhy: end ? 'From in front or behind, the front foot is nearer or further from the camera than the hand, so the height comes out wrong. Film side-on for this one.' : cr.why, at: k.t[br],
       help: 'Height of the bowling hand above the ground at release. A tall release comes from a high arm and an upright trunk.',
       band: { lo: 1.1, hi: 1.3, label: 'tall action' } });
     const armA = side ? leanX(k.X[b.sh][br], k.Y[b.sh][br], k.X[b.wr][br], k.Y[b.wr][br]) * dir : fromVertical(k.X[b.sh][br], k.Y[b.sh][br], k.X[b.wr][br], k.Y[b.wr][br]);
@@ -252,6 +339,8 @@ export function bowlingMetrics(c: Ctx, ev: Event[]): { metrics: Metric[]; kind?:
   }
 
   if (end && bfc >= 0 && ffc >= 0 && br >= 0) {
+    if (!k.has3d) for (const [key, label] of [['shBFC', 'Shoulders at back-foot landing'], ['hipBFC', 'Hips at back-foot landing'], ['sep', 'Hip–shoulder mismatch'], ['scr', 'Shoulder counter-rotation']])
+      missing.push({ key, label, why: 'Needs a depth estimate, which the "Most accurate" model does not give. Analyse again with MediaPipe for a rough reading.' });
     // Shoulder and hip alignment, from the 3D estimate and checked against the 2D image width.
     let full = 0;
     for (let i = 0; i < k.n; i++) { const w = Math.abs(k.X[LM.lSh][i] - k.X[LM.rSh][i]) / k.stature[i]; if (w > full && w < 0.4) full = w; }
@@ -299,21 +388,34 @@ export function bowlingMetrics(c: Ctx, ev: Event[]): { metrics: Metric[]; kind?:
     const pk = Math.max(...Array.from(sp.subarray(Math.max(0, br - 3), Math.min(k.n, br + 4))).filter(Number.isFinite));
     if (Number.isFinite(pk) && k.fps >= 25) kind = pk > 7 ? 'Pace' : pk > 3.5 ? 'Medium or spin' : undefined;
   }
-  return { metrics: m, kind };
+  return { metrics: m, kind, missing };
 }
 
-export function analyseBowling(k: Kin, opts: { arm?: Side; view?: View; heightM?: number }) {
-  const armAuto = bowlingArm(k);
+/** Which arm was highest at the releases already found. */
+function armAt(k: Kin, rel: number[]): { arm: Side; sure: boolean } {
+  let L = 0, R = 0;
+  for (const i of rel) for (let q = Math.max(0, i - 1); q <= Math.min(k.n - 1, i + 1); q++) {
+    const l = k.Y[LM.lWr][q], r = k.Y[LM.rWr][q];
+    if (Number.isFinite(l) && Number.isFinite(r)) { if (l < r) L++; else R++; }
+  }
+  return { arm: R >= L ? 'R' : 'L', sure: Math.max(L, R) > 2 * Math.min(L, R) };
+}
+
+export function analyseBowling(k: Kin, opts: { arm?: Side; view?: View; heightM?: number; releases?: number[] }) {
+  const known = opts.releases?.length ? opts.releases : undefined;
+  const armAuto = known ? armAt(k, known) : bowlingArm(k);
   const arm = opts.arm ?? armAuto.arm;
-  const rel = findReleases(k, arm);
+  // The arm signature finds most deliveries; the delivery stride covers those where the arm was a blur.
+  const relHow = known ? known.map((i) => ({ i, how: 'arm' as ReleaseHow })) : findReleasesHow(k, arm);
+  const rel = relHow.map((r) => r.i);
   const first = rel[0] ?? Math.max(0, k.n - 1);
   const v = bowlingView(k, first);
   const view = opts.view ?? v.view;
   const ctx: Ctx = { k, arm, view, dir: v.dir, heightM: opts.heightM };
-  const reps: Rep[] = rel.map((br, n) => {
+  const reps: Rep[] = relHow.map(({ i: br, how }, n) => {
     const events = bowlingEvents(ctx, br);
-    const { metrics, kind } = bowlingMetrics(ctx, events);
-    return { n: n + 1, events, metrics, kind };
+    const { metrics, kind, missing } = bowlingMetrics(ctx, events, how);
+    return { n: n + 1, events, metrics, kind, missing, releaseFrom: how };
   });
   return { reps, arm, armAuto: opts.arm == null, armSure: armAuto.sure, view, viewAuto: opts.view == null, viewSure: v.sure };
 }

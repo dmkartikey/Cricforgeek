@@ -8,14 +8,17 @@
     "build": "node scripts/nets-assets.mjs && tsc -b && vite build && node scripts/prerender.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "node --experimental-strip-types scripts/milestones.test.ts && node --experimental-strip-types scripts/nets.test.ts",
+    "test": "node --experimental-strip-types scripts/milestones.test.ts && node --experimental-strip-types scripts/nets.test.ts && node --experimental-strip-types scripts/nets-session.test.ts && node --experimental-strip-types scripts/nets-coach.test.ts && node --experimental-strip-types scripts/nets-annotate.test.ts && node --experimental-strip-types scripts/nets-dashboard.test.ts && node --experimental-strip-types scripts/nets-review.test.ts",
     "record": "esbuild scripts/record.ts --bundle --platform=node --format=esm --outfile=scripts/.record.mjs --log-level=warning && node scripts/.record.mjs public/data"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.4.0",
+    "@mlc-ai/web-llm": "0.2.89",
     "d3-array": "3.2.4",
     "d3-scale": "4.0.2",
     "d3-shape": "3.2.0",
+    "mediabunny": "1.66.8",
+    "onnxruntime-web": "1.31.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-router-dom": "7.18.7"
@@ -28,6 +31,7 @@
     "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "4.3.4",
     "esbuild": "0.25.12",
+    "onnxruntime-node": "1.31.1",
     "typescript": "5.6.3",
     "vite": "6.4.4"
   }

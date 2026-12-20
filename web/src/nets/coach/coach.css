@@ -1,0 +1,36 @@
+/* The net analyser's coach. Colours come from the site's tokens, so light and dark both work. */
+.coach-summary { font-size: 17px; line-height: 1.5; margin: 0 0 18px; max-width: 70ch; }
+.coach-sec { margin-top: 18px; }
+.coach-sec h3, .coach-chat h3 { font-family: var(--display); font-size: 17px; margin: 0 0 8px; }
+.coach-intro { margin: 0 0 8px; color: var(--text-2); font-size: 14px; max-width: 75ch; }
+.coach-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 80ch; }
+.coach-list.steps { list-style: decimal; padding-left: 24px; }
+.coach-list li { color: var(--text-2); font-size: 14px; line-height: 1.5; }
+.coach-list li > span { display: block; }
+.coach-point { border-left: 3px solid var(--line-2); padding-left: 12px; }
+.coach-point.good { border-left-color: var(--good); }
+.coach-point.fix { border-left-color: var(--gold); }
+.coach-point.safety { border-left-color: var(--bad); }
+.coach-point.safety .nets-tag { background: var(--red-soft); color: var(--red); }
+.coach-list li > .coach-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text); }
+.coach-list li > .coach-drill { margin-top: 4px; padding: 8px 10px; background: var(--sunk); border-radius: 6px; }
+.coach-stats { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
+.coach-stats summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.coach-stats tbody th { font-weight: 600; text-align: left; }
+.coach-stats .coach-mean { white-space: normal; min-width: 260px; color: var(--text-2); font-size: 13px; }
+.coach-chat { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 12px; }
+.coach-chat h3 { margin: 0; }
+.coach-asks { display: flex; gap: 8px; flex-wrap: wrap; }
+.coach-asks .btn { height: auto; min-height: 34px; padding: 6px 12px; text-align: left; font-weight: 500; }
+.coach-log { max-height: 420px; overflow-y: auto; display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunk); }
+.coach-line { max-width: 75ch; }
+.coach-line p { margin: 2px 0 0; white-space: pre-line; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.coach-line.user { justify-self: end; background: var(--accent-soft); border-radius: 6px; padding: 8px 12px; }
+.coach-who { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.coach-line .coach-note { font-size: 12px; color: var(--muted); }
+.coach-form { display: flex; gap: 8px; }
+.coach-form .nets-input { flex: 1; width: auto; min-width: 0; }
+.coach-model { font-size: 13px; }
+.coach-model p { margin: 0 0 8px; color: var(--text-2); max-width: 75ch; }
+@media print { .coach-chat { display: none; } }
+.coach-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

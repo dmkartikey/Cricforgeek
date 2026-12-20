@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -5,6 +6,9 @@ import react from '@vitejs/plugin-react';
 // Only our own scripts run; styles and fonts may also come from Google Fonts; data is fetched only from this site.
 // The net analyser compiles its own WebAssembly pose model ('wasm-unsafe-eval' allows WebAssembly only, not
 // eval), plays the player's video from a local blob: URL, and can embed a YouTube player (no-cookie domain).
+// The coach's optional chat model is fetched from Hugging Face (huggingface.co hands each file to one of its
+// regional hosts under hf.co) and its runtime program from the MLC project's GitHub repository; both are
+// pinned in src/nets/coach/models.ts and fetched only when the player presses the download button.
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
@@ -13,7 +17,8 @@ const CSP = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "frame-src https://www.youtube-nocookie.com",
-  `connect-src 'self' ${process.env.VITE_LIVE_API || 'https://cricforgeek-live.dmkartikey.workers.dev'}`,
+  // blob: is the person's own video, read on this device to decode it frame by frame.
+  `connect-src 'self' blob: ${process.env.VITE_LIVE_API || 'https://cricforgeek-live.dmkartikey.workers.dev'} https://huggingface.co https://*.hf.co https://raw.githubusercontent.com`,
   "manifest-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -38,9 +43,21 @@ const versionFile = {
   generateBundle(this: any) { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ id: BUILD_ID }) }); },
 };
 
+// onnxruntime-web refers to its 29.5 MB WebAssembly file, so Vite copies it into assets/, but the pose engine
+// always loads the copy scripts/nets-assets.mjs puts in nets/ort/. Drop the spare when that copy is there.
+const ORT_WASM = 'ort-wasm-simd-threaded.jsep';
+const oneOrtWasm = {
+  name: 'one-ort-wasm',
+  apply: 'build' as const,
+  generateBundle(this: any, _o: unknown, bundle: Record<string, { type: string }>) {
+    if (!existsSync(new URL(`./public/nets/ort/${ORT_WASM}.wasm`, import.meta.url))) return;
+    for (const f of Object.keys(bundle)) if (bundle[f].type === 'asset' && f.includes(ORT_WASM) && f.endsWith('.wasm')) delete bundle[f];
+  },
+};
+
 export default defineConfig({
   define: { 'import.meta.env.VITE_BUILD_ID': JSON.stringify(BUILD_ID) },
-  plugins: process.env.VITE_PREVIEW === '1' ? [react()] : [react(), securityMeta, versionFile],
+  plugins: process.env.VITE_PREVIEW === '1' ? [react(), oneOrtWasm] : [react(), securityMeta, versionFile, oneOrtWasm],
   base: process.env.VITE_PREVIEW === '1' ? './' : process.env.BASE_PATH || '/',
   build: { outDir: 'dist', chunkSizeWarningLimit: 800 },
 });

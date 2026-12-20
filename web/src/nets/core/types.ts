@@ -33,8 +33,20 @@ export type RawTrack = {
   dropped: number;
   /** Share of frames with more than one person in view. */
   crowd?: number;
+  /** Release frames already found from the arm signature, and how many times slower than life the video plays. */
+  releases?: number[];
+  slow?: number;
   /** Where the track sits in the video: analysis time t is video second t0 + t / scale. */
   video?: { t0: number; scale: number };
+  /**
+   * Camera offset per frame, 2 per frame [dx, dy] in source pixels: the running sum of the frame-to-frame
+   * picture shift since the first frame read. Positive dx means the picture content (the background) has
+   * moved right, so a point fixed on the ground that was at image x0 in the first frame is at x0 + dx.
+   * Whole-pixel steps of a 96 × 54 copy, so about w / 96 pixels per step. Absent from older recordings.
+   */
+  cam?: Float32Array;
+  /** How much the picture changed from the previous frame, one per frame (mean change of 0–255 colour values on a 32 × 18 thumbnail); a camera cut scores high. */
+  cut?: Float32Array;
 };
 
 export type Role = 'bowl' | 'bat';
@@ -83,9 +95,15 @@ export type Rep = {
   /** 1-based number in the clip. */
   n: number;
   events: Event[];
+  /** Which stretch of the session it is in (index into the session's tracks). */
+  seg?: number;
   metrics: Metric[];
   /** Kind of shot or delivery read from the movement, if one could be read. */
   kind?: string;
+  /** Measurements this clip could not support, with the reason, shown in place of a number. */
+  missing?: { key: string; label: string; why: string }[];
+  /** Bowling: whether release was seen in the arm or estimated from the front-foot landing. */
+  releaseFrom?: 'arm' | 'stride';
 };
 
 export type Quality = {
